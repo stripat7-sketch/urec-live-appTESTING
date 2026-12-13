@@ -387,3 +387,7 @@ describe("Mapbox indoor map (token set)", () => {
     expect(screen.getByTestId("indoor-map").props.children).toBe("l1:2:2:1");
   });
 });
+
+jest.mock("@/contexts/AuthContext", () => ({
+  useAuth: () => ({ user: { username: "sam" } }),
+}));

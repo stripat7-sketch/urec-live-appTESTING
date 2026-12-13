@@ -1,3 +1,4 @@
+import { GuestBackupWorker } from "@/components/profile/GuestBackup";
 import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { Stack, usePathname, Link } from 'expo-router';
 import { Text, View } from 'react-native';
@@ -53,12 +54,16 @@ function RootLayoutNav() {
       {user ? <HelpRequestBanner /> : null}
       {user ? <DailyWorkoutSummary /> : null}
       {user ? <WorkoutNudgeListener username={user.username} /> : null}
+      {user && <GuestBackupWorker />}
       <Stack key={gym?.id ?? "independent"} screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="workout-session" />
+        <Stack.Screen name="settings/plan" />
+        <Stack.Screen name="exercise/[id]" options={{ headerShown: false }} />
         <Stack.Protected guard={!user}>
           <Stack.Screen name="(auth)" options={{ headerShown: false }} />
         </Stack.Protected>
         <Stack.Protected guard={!!user}>
-          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="chat/community" options={{ headerShown: false }} />
           <Stack.Screen name="chat/dm/index" options={{ headerShown: false }} />
           <Stack.Screen name="chat/dm/[username]" options={{ headerShown: false }} />
@@ -70,9 +75,7 @@ function RootLayoutNav() {
           <Stack.Screen name="report-issue" options={{ headerShown: false }} />
           <Stack.Screen name="scan" options={{ headerShown: false }} />
           <Stack.Screen name="settings/gym" options={{ headerShown: false }} />
-          <Stack.Screen name="exercise/[id]" options={{ headerShown: false }} />
           <Stack.Screen name="exercise/custom" options={{ headerShown: false }} />
-          <Stack.Screen name="settings/plan" options={{ headerShown: false }} />
           <Stack.Screen name="matt" options={{ headerShown: false }} />
           <Stack.Screen name="summary" options={{ headerShown: false }} />
           <Stack.Screen name="users/[username]" options={{ headerShown: false }} />
@@ -86,6 +89,19 @@ function RootLayoutNav() {
   );
 }
 
+function AppViewport() {
+  const { user } = useAuth();
+  const pathname = usePathname();
+  const isLogin = !user && pathname === '/login';
+
+  return (
+    <SafeAreaView edges={isLogin ? [] : undefined} style={{ flex: 1, backgroundColor: '#f5f5f5' }}>
+      <RootLayoutNav />
+      <StatusBar style={isLogin ? "light" : "auto"} />
+    </SafeAreaView>
+  );
+}
+
 export default function RootLayout() {
   const colorScheme = useColorScheme();
 
@@ -96,10 +112,7 @@ export default function RootLayout() {
           <HelpRequestProvider><GymProvider>
             <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
               <SafeAreaProvider>
-                <SafeAreaView style={{ flex: 1, backgroundColor: '#f5f5f5' }}>
-                  <RootLayoutNav />
-                  <StatusBar style="auto" />
-                </SafeAreaView>
+                <AppViewport />
               </SafeAreaProvider>
             </ThemeProvider>
           </GymProvider></HelpRequestProvider>

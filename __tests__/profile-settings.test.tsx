@@ -102,7 +102,7 @@ describe("Profile settings", () => {
     expect(mockRouter.replace).not.toHaveBeenCalled();
     await act(async () => { fireEvent.press(submit()); });
     expect(mockDeleteAccount).toHaveBeenCalledTimes(2);
-    expect(mockRouter.replace).toHaveBeenCalledWith("/(auth)/login");
+    expect(mockRouter.replace).toHaveBeenCalledWith("/workout");
   });
 
   it("opens My equipment reports", () => {

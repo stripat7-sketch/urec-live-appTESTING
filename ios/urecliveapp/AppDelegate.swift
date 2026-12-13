@@ -16,6 +16,14 @@ public class AppDelegate: ExpoAppDelegate {
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
+    // Keep the guest workout database out of device cloud backups.
+    if let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+      var directory = documents.appendingPathComponent("SQLite", isDirectory: true)
+      try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+      var resources = URLResourceValues()
+      resources.isExcludedFromBackup = true
+      try? directory.setResourceValues(resources)
+    }
     LivekitReactNative.setup()
     let delegate = ReactNativeDelegate()
     let factory = ExpoReactNativeFactory(delegate: delegate)

@@ -31,6 +31,7 @@ export interface SessionSetDetail {
 
 export interface SessionResponse {
   id: number;
+  clientSessionId?: string | null;
   exerciseName: string | null;
   exerciseId?: number | null;
   machineName: string | null;

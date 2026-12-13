@@ -1,3 +1,4 @@
+import { useGuestData } from "@/services/guestWorkouts";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useIsFocused } from "@react-navigation/native";
@@ -21,6 +22,7 @@ export default function WorkoutScreen() {
   const focused = useIsFocused();
   const { muscle, training } = useLocalSearchParams<{ muscle?: string; training?: string }>();
   const { user } = useAuth();
+  const local = useGuestData(!user);
   const { gym } = useGym();
   const { todayPlan, loading, refreshTodayPlan } = usePlan();
   const { currentSession } = useWorkout();
@@ -39,16 +41,30 @@ export default function WorkoutScreen() {
 
   const targets = todayPlan?.items.map((item) => item.exerciseName || item.muscleGroup) ?? [];
 
+  const libraryCard = (
+    <Pressable accessibilityRole="button" onPress={() => router.push("/workout/library")}
+      style={({ pressed }) => [s.card, pressed && s.pressed]}>
+      <View style={s.libraryIcon}>
+        <MaterialCommunityIcons name="dumbbell" size={27} color={c.green} />
+      </View>
+      <View style={s.cardBody}>
+        <Text style={s.cardTitle}>Exercise library</Text>
+        <Text style={s.subtitle}>{libraryCount == null ? "Browse exercises" : `${libraryCount} ${libraryCount === 1 ? "exercise" : "exercises"} to explore`}</Text>
+      </View>
+      <MaterialCommunityIcons name="chevron-right" size={24} color={c.green} />
+    </Pressable>
+  );
+
   return (
     <ScrollView style={s.page} contentContainerStyle={[s.content, currentSession && s.withTracker]}>
       {focused && <StatusBar style="dark" />}
       <View style={s.intro}>
         <View style={s.row}>
           <Text accessibilityRole="header" style={s.title}>Workout</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={gym ? `Manage gym: ${gym.name}` : "Manage optional gym connection"}
+          {user && <Pressable accessibilityRole="button" accessibilityLabel={gym ? `Manage gym: ${gym.name}` : "Manage optional gym connection"}
             onPress={() => router.push("/settings/gym")} style={s.badge}>
             <Text style={s.badgeText}>{gym?.name ?? "Independent training"}</Text>
-          </Pressable>
+          </Pressable>}
         </View>
         <Text style={s.subtitle}>A little progress, every session.</Text>
       </View>
@@ -62,7 +78,7 @@ export default function WorkoutScreen() {
         <View style={s.actions}>
           <Pressable accessibilityRole="button" onPress={() => router.push("/workout-session")}
             style={({ pressed }) => [s.start, pressed && s.pressed]}>
-            <Text style={s.startText}>Start workout</Text>
+            <Text style={s.startText}>{!user && local.draft ? "Resume workout" : "Start workout"}</Text>
             <MaterialCommunityIcons name="arrow-right" size={23} color={c.forest} />
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Start workout with Matt"
@@ -73,19 +89,7 @@ export default function WorkoutScreen() {
         </View>
       </View>
 
-      <WeeklyWorkoutGoal libraryCard={
-        <Pressable accessibilityRole="button" onPress={() => router.push("/workout/library")}
-          style={({ pressed }) => [s.card, pressed && s.pressed]}>
-          <View style={s.libraryIcon}>
-            <MaterialCommunityIcons name="dumbbell" size={27} color={c.green} />
-          </View>
-          <View style={s.cardBody}>
-            <Text style={s.cardTitle}>Exercise library</Text>
-            <Text style={s.subtitle}>{libraryCount == null ? "Browse exercises" : `${libraryCount} ${libraryCount === 1 ? "exercise" : "exercises"} to explore`}</Text>
-          </View>
-          <MaterialCommunityIcons name="chevron-right" size={24} color={c.green} />
-        </Pressable>
-      } />
+      {user ? <WeeklyWorkoutGoal libraryCard={libraryCard} /> : libraryCard}
 
       <Pressable accessibilityRole="button" accessibilityLabel="Open weekly workout plan"
         style={s.planLink} onPress={() => router.push("/settings/plan")}>

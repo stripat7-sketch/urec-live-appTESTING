@@ -3,6 +3,8 @@ import { render, screen } from "@testing-library/react-native";
 import WorkoutLibrary from "@/app/(tabs)/workout/library";
 
 const mockList = jest.fn();
+let mockGuestCatalog: unknown[];
+const mockUseAuth = jest.fn((): { user: { username: string } | null } => ({ user: { username: "sam" } }));
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: jest.fn() }),
   useLocalSearchParams: () => ({}),
@@ -39,3 +41,22 @@ it("skips a page of overview entries and shows the equipment-specific exercises"
   expect(screen.queryByText("Incline Chest Press", { exact: true })).toBeNull();
   expect(mockList).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1 }));
 });
+
+jest.mock("@/contexts/AuthContext", () => ({
+  useAuth: () => mockUseAuth(),
+}));
+
+it("shows public exercises while signed out", async () => {
+  mockUseAuth.mockReturnValue({ user: null });
+  const exercise = { muscleGroup: "Chest", loggingMode: "WEIGHT_REPS", equipmentType: "DUMBBELL" };
+  mockGuestCatalog = [{ ...exercise, id: 1, name: "Dumbbell Press", custom: false }];
+
+  render(<WorkoutLibrary />);
+
+  expect(await screen.findByText("Dumbbell Press")).toBeTruthy();
+  expect(screen.queryByText("Private Press")).toBeNull();
+});
+
+jest.mock("@/services/guestWorkouts", () => ({
+  useGuestCatalog: () => ({ data: mockGuestCatalog, loading: false }),
+}));

@@ -129,3 +129,5 @@ describe("Root layout", () => {
     expect(screen.queryByText(/screen:/)).toBeNull();
   });
 });
+
+jest.mock("@/components/profile/GuestBackup", () => ({ GuestBackupWorker: () => null }));

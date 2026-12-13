@@ -1,3 +1,4 @@
+import { localSessionResponses, mergeLocalSessions, useGuestData } from "@/services/guestWorkouts";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { workoutColors as c } from "@/components/workout/palette";
 import { ActivityIndicator, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from "react-native";
@@ -27,6 +28,11 @@ const tabs = [
 ] as const;
 
 export default function ExerciseDetail() {
+  const { user } = useAuth();
+  return <ExerciseDetailContent key={user ? `member:${user.username}` : "guest"} />;
+}
+
+function ExerciseDetailContent() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   useFocusEffect(useCallback(() => {
@@ -36,9 +42,14 @@ export default function ExerciseDetail() {
   const { gym } = useGym();
   const { user } = useAuth();
   const { currentSession } = useWorkout();
+  const guest = useGuestData();
   const exerciseId = Number(id);
   const validId = Number.isSafeInteger(exerciseId) && exerciseId > 0;
-  const detail = useCachedResource(user && validId ? cacheKeys.exerciseDetail(user.username, exerciseId) : null, () => exerciseAPI.get(exerciseId), { staleTime: STALE_MS.catalog });
+  const detail = useCachedResource(validId ? (user ? cacheKeys.exerciseDetail(user.username, exerciseId) : `public-exercise:${exerciseId}`) : null, async () => {
+    const exercise = await exerciseAPI.get(exerciseId);
+    if (!user && exercise.custom) throw new Error("Exercise is private");
+    return exercise;
+  }, { staleTime: STALE_MS.catalog, initialData: !user ? guest.catalog?.find(item => item.id === exerciseId) : undefined });
   const history = useCachedResource(user && validId ? cacheKeys.exerciseHistory(user.username) : null, fetchExerciseHistory, { staleTime: STALE_MS.user });
   const revalidateDetail = detail.revalidate;
   const revalidateHistory = history.revalidate;
@@ -57,7 +68,7 @@ export default function ExerciseDetail() {
   const [expandedSession, setExpandedSession] = useState<number | null>(null);
   const [mediaPaused, setMediaPaused] = useState(false);
   const [failedMedia, setFailedMedia] = useState<string | null>(null);
-  const sessions = useMemo(() => exercise ? exerciseSessions(history.data || [], exercise) : [], [history.data, exercise]);
+  const sessions = useMemo(() => exercise ? exerciseSessions(mergeLocalSessions(history.data ?? [], localSessionResponses(guest.sessions, user?.username ?? null)), exercise) : [], [history.data, exercise, guest.sessions, user?.username]);
   const metrics = exercise ? metricsFor(exercise.loggingMode) : [];
   const activeMetric = metric && metrics.includes(metric) ? metric : metrics[0] || "weight";
   const points = useMemo(() => chartPoints(sessions, activeMetric, ranges[range].months), [sessions, activeMetric, range]);
@@ -106,7 +117,7 @@ export default function ExerciseDetail() {
 
         <View style={s.dashboard}>
           <View accessibilityRole="tablist" style={s.tabs}>
-            {tabs.map(tab => (
+            {tabs.filter(tab => user || tab.name !== "Pinned note").map(tab => (
               <Pressable
                 key={tab.name}
                 accessibilityRole="tab"
@@ -182,11 +193,11 @@ export default function ExerciseDetail() {
               </>}
             </View>
           )}
-          <View style={[s.panel, activeTab !== "Pinned note" && s.hiddenPanel]}>
+          {user && <View style={[s.panel, activeTab !== "Pinned note" && s.hiddenPanel]}>
             <PinnedExerciseNote key={exercise.id} exerciseId={exercise.id} embedded />
-          </View>
+          </View>}
         </View>
-        {gym && <Link href={{ pathname: "/workout/equipment/[exercise]", params: { exercise: exercise.name, exerciseId: exercise.id, loggingMode: exercise.loggingMode, muscle: exercise.muscleGroup } }} style={s.secondary}>Find equipment at {gym.name}</Link>}
+        {user && gym && <Link href={{ pathname: "/workout/equipment/[exercise]", params: { exercise: exercise.name, exerciseId: exercise.id, loggingMode: exercise.loggingMode, muscle: exercise.muscleGroup } }} style={s.secondary}>Find equipment at {gym.name}</Link>}
         {exercise.custom && <Link href={{ pathname: "/exercise/custom", params: { id: exercise.id } }} style={s.secondary}>Edit or archive exercise</Link>}
 
       </>}
