@@ -1,7 +1,10 @@
+import { useRouter } from "expo-router";
+import { randomUUID } from "expo-crypto";
+import { guestAiAPI, guestAiError, type GuestAiUsage } from "@/services/guestAiAPI";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useIsFocused } from "@react-navigation/native";
 import { StatusBar } from "expo-status-bar";
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -59,16 +62,18 @@ function suggestionsForGym(gymName?: string) {
 }
 
 export default function AiTab() {
+
   const { gym } = useGym();
   const { user } = useAuth();
   return (
     <View style={{ flex: 1, backgroundColor: c.canvas }}>
-      <ChatScreen key={JSON.stringify([user?.username, gym?.id])} gymName={gym?.name} />
+      <ChatScreen key={JSON.stringify([user?.username, gym?.id])} gymName={user ? gym?.name : undefined} />
     </View>
   );
 }
 
 function ChatScreen({ gymName }: { gymName?: string }) {
+  const router = useRouter();
   const rootRef = useRef<View>(null);
   const [windowTop, setWindowTop] = useState(0);
   const keyboardHeight = useKeyboardHeight();
@@ -84,39 +89,57 @@ function ChatScreen({ gymName }: { gymName?: string }) {
   const [composerFocused, setComposerFocused] = useState(false);
   const [sending, setSending] = useState(false);
   const allowedSharing = useRef(false);
+  const inFlight = useRef(false);
+  const sendRetry = useRef<{ text: string; id: string } | null>(null);
+  const [usage, setUsage] = useState<GuestAiUsage | null>(null);
+  const [previewError, setPreviewError] = useState("");
+  const exhausted = !user && usage?.chatRemaining === 0;
+
+  useEffect(() => {
+    if (user || !focused) return;
+    let active = true;
+    void guestAiAPI.usage().then(next => { if (active) setUsage(next); }, () => {});
+    return () => { active = false; };
+  }, [user, focused]);
 
   const sendMessage = useCallback(
     async (text: string) => {
-      if (!text.trim() || sending) return;
+      if (!text.trim() || inFlight.current || exhausted) return;
+      inFlight.current = true;
+      setPreviewError("");
       const userText = text.trim();
       setInput("");
 
+      const requestId = sendRetry.current?.text === userText ? sendRetry.current.id : randomUUID();
       const userMsg: DisplayMessage = {
-        id: Date.now().toString(),
+        id: requestId,
         role: "user",
         content: userText,
       };
 
       const pendingMsg: DisplayMessage = {
-        id: (Date.now() + 1).toString(),
+        id: `${requestId}:reply`,
         role: "assistant",
         content: "",
         pending: true,
       };
 
-      setMessages((prev) => [...prev, userMsg, pendingMsg]);
+      setMessages((prev) => [...prev.filter(m => m.id !== userMsg.id && m.id !== pendingMsg.id), userMsg, pendingMsg]);
       setSending(true);
 
       // Build message history for API (exclude pending)
       const history: ChatMessage[] = [
         ...messages
-          .filter((m) => !m.pending && !m.failed)
+          .filter((m) => !m.pending && !m.failed && m.id !== userMsg.id && m.id !== pendingMsg.id)
           .map((m) => ({ role: m.role, content: m.content })),
         { role: "user" as const, content: userText },
       ];
 
       try {
-        const reply = await chatAPI.send(history);
+        const response = user ? null : await guestAiAPI.chat(history, requestId);
+        const reply = response ? response.answer : await chatAPI.send(history);
+        if (response) setUsage(response.usage);
+        sendRetry.current = null;
         setMessages((prev) =>
           prev.map((m) =>
             m.id === pendingMsg.id
@@ -124,29 +147,40 @@ function ChatScreen({ gymName }: { gymName?: string }) {
               : m
           )
         );
-      } catch {
+      } catch (error) {
+        sendRetry.current = { text: userText, id: requestId };
+        const reason = guestAiError(error);
+        if (!user && reason === "exhausted") setUsage(prev => ({
+          chatRemaining: 0, mattSecondsRemaining: prev?.mattSecondsRemaining ?? 600,
+        }));
+        const description = reason === "exhausted" ? "You’ve used your 10 preview messages."
+          : reason === "offline" ? "Connect to the internet to use chat."
+          : reason === "rate" ? "Chat is busy right now. Try again shortly."
+          : "Chat is unavailable right now. Try again shortly.";
+        if (!user) setPreviewError(description);
         setInput(userText);
         setMessages((prev) =>
           prev.map((m) =>
             m.id === pendingMsg.id
               ? {
                   ...m,
-                  content: "Sorry, something went wrong. Please try again.",
+                  content: user ? "Couldn’t send that message. Please try again." : description,
                   pending: false,
                   failed: true,
                 }
-              : m
+              : m.id === userMsg.id ? { ...m, failed: true } : m
           )
         );
       } finally {
+        inFlight.current = false;
         setSending(false);
       }
     },
-    [messages, sending]
+    [messages, exhausted, user]
   );
 
   function sendWithConsent(text: string) {
-    if (!text.trim() || sending) return;
+    if (!text.trim() || sending || exhausted) return;
     if (allowedSharing.current) {
       void sendMessage(text);
       return;
@@ -224,7 +258,7 @@ function ChatScreen({ gymName }: { gymName?: string }) {
   };
 
   const showEmpty = messages.length === 0;
-  const sendDisabled = !input.trim() || sending;
+  const sendDisabled = !input.trim() || sending || exhausted;
 
   return (
     <View ref={rootRef} onLayout={measureWindowTop} style={styles.container}>
@@ -234,6 +268,16 @@ function ChatScreen({ gymName }: { gymName?: string }) {
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         keyboardVerticalOffset={windowTop}
       >
+        {!user && <View style={styles.preview}>
+          <Text style={styles.emptySubtitle}>{usage?.chatRemaining ?? 10} of 10 chat messages left</Text>
+          <Pressable accessibilityRole="button" onPress={() => router.push(usage?.mattSecondsRemaining === 0
+            ? "/login" : { pathname: "/workout-session", params: { coach: "matt" } })}>
+            <Text style={styles.previewLink}>{usage?.mattSecondsRemaining === 0 ? "Sign in to keep using Matt" : "Try Matt · up to 10 min"}</Text>
+          </Pressable>
+          {(exhausted || previewError) && <Text accessibilityLiveRegion="polite" style={styles.emptySubtitle}>
+            {exhausted ? "You’ve used your 10 preview messages." : previewError}
+          </Text>}
+        </View>}
         {showEmpty ? (
           <ScrollView contentContainerStyle={styles.emptyState} keyboardShouldPersistTaps="handled">
             <View style={styles.emptyAvatar}>
@@ -281,7 +325,11 @@ function ChatScreen({ gymName }: { gymName?: string }) {
           />
         )}
 
-        <View style={styles.inputBar}>
+        {exhausted ? <View style={styles.preview}>
+          <Pressable accessibilityRole="button" onPress={() => router.push("/login")}>
+            <Text style={styles.previewLink}>Sign in or create an account to keep chatting</Text>
+          </Pressable>
+        </View> : <View style={styles.inputBar}>
           <View style={[styles.composer, composerFocused && styles.composerFocused]}>
             <TextInput
               accessibilityLabel="Message the assistant"
@@ -317,13 +365,15 @@ function ChatScreen({ gymName }: { gymName?: string }) {
               )}
             </Pressable>
           </View>
-        </View>
+        </View>}
       </KeyboardAvoidingView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  preview: { padding: 16, gap: 8, backgroundColor: c.paper },
+  previewLink: { color: c.green, fontWeight: "700", paddingVertical: 10 },
   container: {
     flex: 1,
     backgroundColor: c.canvas,

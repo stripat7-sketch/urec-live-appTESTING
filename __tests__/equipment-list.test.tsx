@@ -21,3 +21,7 @@ it("gates disconnected users with gym selection", () => {
   fireEvent.press(screen.getByText("Choose gym"));
   expect(mockPush).toHaveBeenCalledWith("/profile");
 });
+
+jest.mock("@/contexts/AuthContext", () => ({
+  useAuth: () => ({ user: { username: "sam" } }),
+}));

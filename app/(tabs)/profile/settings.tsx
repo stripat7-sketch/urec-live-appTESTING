@@ -87,7 +87,7 @@ export default function ProfileSettings() {
     }
     resetWorkout();
     await signOut({ deletedAccount: true });
-    router.replace("/(auth)/login");
+    router.replace("/workout");
     Alert.alert("Account deleted", "Your UREC Live account has been deleted.");
   }
 
@@ -96,10 +96,10 @@ export default function ProfileSettings() {
       { text: "Cancel", style: "cancel" },
       {
         text: "Log out",
-        onPress: () => {
+        onPress: async () => {
           resetWorkout();
-          signOut();
-          router.replace("/(auth)/login");
+          await signOut();
+          router.replace("/workout");
         },
         style: "destructive",
       },

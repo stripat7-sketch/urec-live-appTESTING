@@ -124,3 +124,5 @@ it.each([
   expect(mockSetVolume).toHaveBeenLastCalledWith({ volume: 1 });
   expect(view.queryByText("Waiting until you’re ready")).toBeNull();
 });
+
+jest.mock("@/services/guestAiAPI", () => ({ guestAiAPI: {}, guestAiError: () => "unavailable" }));

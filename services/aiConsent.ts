@@ -1,8 +1,9 @@
 import { Alert } from "react-native";
 
-export function confirmMattVoice(start: () => void) {
+export function confirmMattVoice(start: () => void, guestPreview = false) {
   Alert.alert(
     "Use Matt voice coaching?",
+    (guestPreview ? "This preview includes one voice session of up to 10 minutes. " : "") +
     "Matt uses ElevenLabs, a third-party AI service. While Matt is on, ElevenLabs processes your microphone audio, conversation transcripts, workout details, and connected gym and equipment context to respond and help log your sets. Conversation data may be retained according to the service configuration. You can stop Matt anytime or log your workout manually.",
     [
       { text: "Not now", style: "cancel" },

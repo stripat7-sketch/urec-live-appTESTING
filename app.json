@@ -61,7 +61,9 @@
           "cameraPermission": "UREC Live needs the camera so you can take photos to share in chat."
         }
       ],
-      "@rnmapbox/maps"
+      "@rnmapbox/maps",
+      "expo-sqlite",
+      ["expo-secure-store", { "configureAndroidBackup": false }]
     ],
     "experiments": {
       "typedRoutes": true,

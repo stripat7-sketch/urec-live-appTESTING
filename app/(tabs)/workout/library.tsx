@@ -1,3 +1,4 @@
+import { useGuestCatalog } from "@/services/guestWorkouts";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -14,6 +15,7 @@ import {
 } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useAuth } from "@/contexts/AuthContext";
 import { exerciseAPI, Exercise } from "@/services/exerciseAPI";
 import { isSelectableExercise } from "@/utils/exerciseCatalog";
 import { useGym } from "@/contexts/GymContext";
@@ -114,10 +116,16 @@ function exerciseAppearance(exercise: Exercise): {
 }
 
 export default function WorkoutLibrary() {
+  const { user } = useAuth();
+  return <LibraryContent key={user ? `member:${user.username}` : "guest"} signedIn={!!user} />;
+}
+
+function LibraryContent({ signedIn }: { signedIn: boolean }) {
   const { muscle, training } = useLocalSearchParams<{
     muscle?: string;
     training?: string;
   }>();
+  const guestCatalog = useGuestCatalog(!signedIn);
   const { currentSession } = useWorkout();
   const router = useRouter();
   const { gym } = useGym();
@@ -130,16 +138,28 @@ export default function WorkoutLibrary() {
   const [trainingType, setTraining] = useState(training || "");
   const [atMyGym, setAtGym] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [items, setItems] = useState<Exercise[]>([]);
+  const [memberItems, setItems] = useState<Exercise[]>([]);
   const [page, setPage] = useState(0);
   const [pages, setPages] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [memberLoading, setLoading] = useState(true);
+  const [memberError, setError] = useState("");
   const generation = useRef(0);
+  const items = signedIn ? memberItems : (guestCatalog.data ?? []).filter(exercise =>
+    isSelectableExercise(exercise) &&
+    exercise.name.toLowerCase().includes(search.trim().toLowerCase()) &&
+    (!muscleGroup || exercise.muscleGroup.toLowerCase() === muscleGroup.toLowerCase() ||
+      (muscleGroup === "Core" && exercise.muscleGroup === "Abs") ||
+      (muscleGroup === "Quads" && exercise.muscleGroup === "Legs")) &&
+    (!equipmentType || exercise.equipmentType === equipmentType) &&
+    (!trainingType || exercise.trainingType === trainingType));
+  const loading = signedIn ? memberLoading : guestCatalog.loading;
+  const error = signedIn ? memberError : guestCatalog.error && !guestCatalog.data
+    ? "Connect to download the exercise library for offline use." : "";
   const filterCount =
     Number(!!muscleGroup) + Number(!!equipmentType) + Number(!!gym && atMyGym);
   const load = useCallback(
     async (next = 0) => {
+      if (!signedIn) return;
       const version = ++generation.current;
       setLoading(true);
       setError("");
@@ -154,10 +174,10 @@ export default function WorkoutLibrary() {
         });
         let loadedPage = next;
         let data = await loadPage(loadedPage);
-        let visible = data.content.filter(isSelectableExercise);
+        let visible = data.content.filter(exercise => (signedIn || !exercise.custom) && isSelectableExercise(exercise));
         while (version === generation.current && !visible.length && loadedPage + 1 < data.totalPages) {
           data = await loadPage(++loadedPage);
-          visible = data.content.filter(isSelectableExercise);
+          visible = data.content.filter(exercise => (signedIn || !exercise.custom) && isSelectableExercise(exercise));
         }
         if (version !== generation.current) return;
         setItems((old) => (next ? [...old, ...visible] : visible));
@@ -172,7 +192,7 @@ export default function WorkoutLibrary() {
         if (version === generation.current) setLoading(false);
       }
     },
-    [search, muscleGroup, equipmentType, trainingType, atMyGym, gym?.id],
+    [search, muscleGroup, equipmentType, trainingType, atMyGym, gym?.id, signedIn],
   );
   useFocusEffect(
     useCallback(() => {
@@ -264,7 +284,7 @@ export default function WorkoutLibrary() {
       <View style={styles.filterDivider} />
       <Text style={styles.filterLabel}>Equipment</Text>
       {renderChoices(equipment, equipmentType, setEquipment, equipmentLabels)}
-      <View style={styles.customPrompt}>
+      {signedIn && <View style={styles.customPrompt}>
         <MaterialCommunityIcons
           name="pencil-plus-outline"
           size={22}
@@ -286,12 +306,12 @@ export default function WorkoutLibrary() {
             color={colors.green}
           />
         </Pressable>
-      </View>
+      </View>}
     </>
   );
   const selectedCategory =
     categories.find((c) => c.value === trainingType)?.label || "All exercises";
-  const total = !loading && !error && page + 1 >= pages ? items.length : null;
+  const total = !loading && !error && (!signedIn || page + 1 >= pages) ? items.length : null;
   const libraryHeading = (
         <View style={!desktop && styles.headerCopy}>
           <Text accessibilityRole="header" style={[styles.libraryTitle, !desktop && styles.mobileTitle]}>Exercise library</Text>
@@ -426,7 +446,7 @@ export default function WorkoutLibrary() {
           <MaterialCommunityIcons name="wifi-off" size={22} color="#A24F3D" />
           <View style={{ flex: 1 }}>
             <Text style={styles.errorText}>{error}</Text>
-            <Pressable accessibilityRole="button" onPress={() => load()}>
+            <Pressable accessibilityRole="button" onPress={() => signedIn ? load() : guestCatalog.refresh()}>
               <Text style={styles.clearText}>Try again</Text>
             </Pressable>
           </View>

@@ -1,13 +1,14 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { AxiosError, AxiosHeaders } from "axios";
 import React from "react";
-import { Alert } from "react-native";
+import { Alert, Platform } from "react-native";
 
 import LoginScreen from "@/app/(auth)/login";
 
 jest.mock("expo-router", () => ({ useRouter: () => ({ replace: jest.fn() }) }));
-jest.mock("expo-linear-gradient", () => ({ LinearGradient: jest.requireActual("react-native").View }));
-jest.mock("@expo/vector-icons", () => ({ MaterialCommunityIcons: () => null }));
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
+}));
 
 const mockSignIn = jest.fn();
 const mockSignUp = jest.fn();
@@ -40,8 +41,8 @@ const answered = (status: number, data: unknown = {}) =>
 const SHORT = "Can't reach UREC Live right now. Check your Wi-Fi or mobile data, then try again.";
 
 function fillIn(fields: Record<string, string>) {
-  for (const [placeholder, value] of Object.entries(fields)) {
-    fireEvent.changeText(screen.getByPlaceholderText(placeholder), value);
+  for (const [label, value] of Object.entries(fields)) {
+    fireEvent.changeText(screen.getByLabelText(label), value);
   }
 }
 
@@ -51,7 +52,19 @@ describe("Login when the server can't be reached", () => {
     jest.clearAllMocks();
     alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   });
-  afterEach(() => alert.mockRestore());
+  const defaultPlatform = Platform.OS;
+  afterEach(() => {
+    alert.mockRestore();
+    Platform.OS = defaultPlatform;
+  });
+
+  it("shows only available sign-in methods on iOS", () => {
+    Platform.OS = "ios";
+    render(<LoginScreen />);
+    expect(screen.getByText("Login")).toBeTruthy();
+    expect(screen.queryByText("Continue with Google")).toBeNull();
+    expect(screen.queryByText("or")).toBeNull();
+  });
 
   it("says UREC Live can't be reached instead of blaming the password", async () => {
     mockSignIn.mockRejectedValue(networkError());
@@ -78,7 +91,7 @@ describe("Login when the server can't be reached", () => {
   it("says the server isn't responding when registering hits a 503", async () => {
     mockSignUp.mockRejectedValue(answered(503));
     render(<LoginScreen />);
-    fireEvent.press(screen.getByText("Don't have an account? Register"));
+    fireEvent.press(screen.getByRole("button", { name: "Don't have an account? Register" }));
     fillIn({ Username: "sam", Email: "sam@example.com", Password: "secret", "Confirm Password": "secret" });
 
     fireEvent.press(screen.getByText("Register"));
@@ -89,6 +102,7 @@ describe("Login when the server can't be reached", () => {
   });
 
   it("says UREC Live can't be reached when Google sign-in gets no answer", async () => {
+    Platform.OS = "web";
     mockSignInWithGoogle.mockRejectedValue(networkError());
     render(<LoginScreen />);
 
@@ -99,6 +113,7 @@ describe("Login when the server can't be reached", () => {
   });
 
   it("keeps Google sign-in's own message when the server is slow to wake up", async () => {
+    Platform.OS = "web";
     mockSignInWithGoogle.mockRejectedValue(
       new AxiosError("timeout of 210000ms exceeded", "ECONNABORTED", { headers: new AxiosHeaders() }),
     );
@@ -113,7 +128,7 @@ describe("Login when the server can't be reached", () => {
     // AuthController answers { error }, which the screen doesn't read, so this is main's generic text
     mockSignUp.mockRejectedValue(answered(400, { error: "Username is already taken" }));
     render(<LoginScreen />);
-    fireEvent.press(screen.getByText("Don't have an account? Register"));
+    fireEvent.press(screen.getByRole("button", { name: "Don't have an account? Register" }));
     fillIn({ Username: "sam", Email: "sam@example.com", Password: "secret", "Confirm Password": "secret" });
 
     fireEvent.press(screen.getByText("Register"));

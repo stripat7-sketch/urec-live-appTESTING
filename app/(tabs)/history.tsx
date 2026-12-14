@@ -1,3 +1,4 @@
+import { localSessionResponses, mergeLocalSessions, useGuestData } from "@/services/guestWorkouts";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -42,11 +43,13 @@ function groupSessionsByDate(sessions: SessionResponse[]): DailyWorkout[] {
 }
 
 export default function HistoryScreen() {
+
   const { workoutHistory: localHistory, flushPendingSessions } = useWorkout();
   const { user } = useAuth();
+  const guest = useGuestData();
   const { data: measurements } = useBodyMeasurements(user?.username);
   const calorieWeight = measurements?.weightKg ?? 70;
-  const { data, loading, error, refreshing, refresh, revalidate } = useCachedResource(
+  const { data, loading: remoteLoading, error, refreshing, refresh, revalidate } = useCachedResource(
     user ? cacheKeys.user(user.username, "history") : null,
     async () => {
       // Sessions saved while offline go up first, so they're in the list
@@ -63,10 +66,14 @@ export default function HistoryScreen() {
   );
 
   const apiError = error != null;
+  const loading = user ? remoteLoading && !guest.sessions.some(row => row.owner === user.username) : !guest.ready && !guest.error;
   const history = useMemo(
     // Offline with nothing saved: fall back to this session's workouts in memory
-    () => (data ? groupSessionsByDate(data) : apiError ? localHistory : []),
-    [data, apiError, localHistory]
+    () => {
+      const local = localSessionResponses(guest.sessions, user?.username ?? null);
+      return data || local.length ? groupSessionsByDate(mergeLocalSessions(data ?? [], local)) : apiError ? localHistory : [];
+    },
+    [data, apiError, localHistory, guest.sessions, user?.username]
   );
 
   useFocusEffect(useCallback(() => {

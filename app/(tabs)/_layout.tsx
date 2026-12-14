@@ -1,3 +1,4 @@
+import { useAuth } from "@/contexts/AuthContext";
 // urec-live-app/app/(tabs)/_layout.tsx
 
 import { getFocusedRouteNameFromRoute } from "@react-navigation/native";
@@ -10,6 +11,7 @@ import { MattAvatar } from "@/components/matt/MattAvatar";
 import { useGym } from "@/contexts/GymContext";
 
 export default function TabLayout() {
+  const { user } = useAuth();
   const { gym } = useGym();
   return (
     <Tabs
@@ -60,7 +62,7 @@ export default function TabLayout() {
         options={{
           title: "Equipment",
           tabBarLabelStyle: { fontSize: 10, letterSpacing: -0.2 },
-          href: gym ? "/equipment" : null,
+          href: !user || gym ? "/equipment" : null,
           tabBarIcon: ({ color, size }) => (
             <MaterialCommunityIcons name="dumbbell" size={size} color={color} />
           ),

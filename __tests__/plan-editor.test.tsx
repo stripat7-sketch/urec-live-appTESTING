@@ -138,3 +138,5 @@ it("adds the opened exercise to the chosen day and preserves the rest of the pla
     ],
   }));
 });
+
+jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: { username: "sam" } }) }));

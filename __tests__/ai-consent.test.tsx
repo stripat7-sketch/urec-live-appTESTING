@@ -33,3 +33,7 @@ it("keeps a declined message local and sends only after explicit permission", as
   expect(screen.getByText("Test reply")).toBeTruthy();
   prompt.mockRestore();
 });
+
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+
+jest.mock("@/services/guestAiAPI", () => ({ guestAiAPI: {}, guestAiError: () => "unavailable" }));

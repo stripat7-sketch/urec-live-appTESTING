@@ -81,6 +81,9 @@ export interface TodayPlanResponse {
 }
 
 export const planAPI = {
+  importGuestPlan: async (id: string, plan: WorkoutPlanRequest, ownerUsername: string, replacePlanId?: number) => {
+    await api.put(`/plans/me/imports/${id}`, { plan, ownerUsername, replacePlanId });
+  },
   createPlan: async (plan: WorkoutPlanRequest): Promise<WorkoutPlanResponse> => {
     const response = await api.post('/plans', plan);
     return response.data;

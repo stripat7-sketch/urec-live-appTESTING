@@ -1,3 +1,5 @@
+import { useAuth } from "@/contexts/AuthContext";
+import { saveGuestRoutine, useGuestData } from "@/services/guestWorkouts";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useIsFocused, useNavigation, usePreventRemove, type NavigationAction } from "@react-navigation/native";
@@ -58,12 +60,15 @@ function toPlanRequest(planName: string, weekPlan: WeekPlan): WorkoutPlanRequest
 
 export default function PlanEditor() {
   const router = useRouter();
+  const { user } = useAuth();
+  const guest = useGuestData(!user);
   const { addExerciseId } = useLocalSearchParams<{ addExerciseId?: string }>();
   const exerciseId = Number(addExerciseId);
   const [choosingDay, setChoosingDay] = useState(Number.isSafeInteger(exerciseId) && exerciseId > 0);
   const [pendingExercise, setPendingExercise] = useState<Exercise | null>(null);
   const [exerciseLoadFailed, setExerciseLoadFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const cachedExercise = !user ? guest.catalog?.find(exercise => exercise.id === exerciseId) : undefined;
   const navigation = useNavigation();
   const focused = useIsFocused();
   const { activePlan, loading: planLoading, refreshActivePlan, refreshTodayPlan } = usePlan();
@@ -111,12 +116,12 @@ export default function PlanEditor() {
     if (!choosingDay || !Number.isSafeInteger(exerciseId) || exerciseId <= 0) return;
     let cancelled = false;
     setExerciseLoadFailed(false);
-    exerciseAPI.get(exerciseId).then(
+    (cachedExercise ? Promise.resolve(cachedExercise) : exerciseAPI.get(exerciseId)).then(
       exercise => { if (!cancelled) setPendingExercise(exercise); },
       () => { if (!cancelled) setExerciseLoadFailed(true); },
     );
     return () => { cancelled = true; };
-  }, [choosingDay, exerciseId, loadAttempt]);
+  }, [choosingDay, exerciseId, loadAttempt, cachedExercise]);
 
   const addExercises = (dayOfWeek: number, exercises: Exercise[]) => {
     setWeekPlan(prev => {
@@ -156,6 +161,7 @@ export default function PlanEditor() {
 
   const request = useMemo(() => toPlanRequest(planName, weekPlan), [planName, weekPlan]);
   const draft = JSON.stringify(request);
+  const signedIn = !!user;
   const dirty = !loading && draft !== savedDraft;
   const saveFailed = failedDraft === draft;
   const needsName = dirty && !request.name;
@@ -166,7 +172,9 @@ export default function PlanEditor() {
       setSaving(true);
       try {
         const id = planId.current;
-        if (id == null) {
+        if (!signedIn) {
+          await saveGuestRoutine(request);
+        } else if (id == null) {
           const created = await planAPI.createPlan(request);
           planId.current = created.id;
         } else {
@@ -183,7 +191,7 @@ export default function PlanEditor() {
       }
     }, AUTOSAVE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [dirty, needsName, saving, sharing, saveFailed, request, draft, refreshActivePlan, refreshTodayPlan]);
+  }, [dirty, needsName, saving, sharing, saveFailed, request, draft, refreshActivePlan, refreshTodayPlan, signedIn]);
 
   usePreventRemove(dirty || saving, ({ data }) => {
     if (!needsName && !saveFailed) {
@@ -270,7 +278,7 @@ export default function PlanEditor() {
             placeholder="e.g., PPL Split, Bro Split"
             placeholderTextColor={c.muted}
           />
-          {planId.current != null && (
+          {user && planId.current != null && (
             <View style={styles.visibilityRow}>
               <View style={styles.visibilityLeft}>
                 <MaterialCommunityIcons name="earth" size={20} color={c.green} />

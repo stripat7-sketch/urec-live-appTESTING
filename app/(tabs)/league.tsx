@@ -1,3 +1,4 @@
+import GuestSignIn from "@/components/GuestSignIn";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useFocusEffect, useRouter } from "expo-router";
 import React, { useCallback } from "react";
@@ -28,6 +29,11 @@ function formatVolume(lbs: number): string {
 }
 
 export default function League() {
+  const { user } = useAuth();
+  return user ? <LeagueContent /> : <GuestSignIn title="League" description="Sign in to join the league and see your standings." />;
+}
+
+function LeagueContent() {
   const router = useRouter();
   const { user } = useAuth();
 

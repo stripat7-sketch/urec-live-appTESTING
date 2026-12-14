@@ -1,3 +1,4 @@
+import { finishGuestWorkout, localSessionResponses, mergeLocalSessions, saveGuestDraft, useGuestCatalog, useGuestData, type GuestDraft } from "@/services/guestWorkouts";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { usePreventRemove } from "@react-navigation/native";
 import { StatusBar } from "expo-status-bar";
@@ -90,6 +91,10 @@ export default function WorkoutSessionScreen() {
   const { user } = useAuth();
   const { coach } = useLocalSearchParams<{ coach?: string }>();
   const { activePlan, todayPlan, loading } = usePlan();
+  const local = useGuestData();
+  const publicCatalog = useGuestCatalog(!user);
+  const localHistory = useMemo(() => localSessionResponses(local.sessions, user?.username ?? null),
+    [local.sessions, user?.username]);
   const day = activePlan?.active
     ? activePlan.days.find((entry) => entry.dayOfWeek === (todayPlan?.dayOfWeek ?? (new Date().getDay() || 7)))
     : undefined;
@@ -107,7 +112,13 @@ export default function WorkoutSessionScreen() {
     { staleTime: STALE_MS.user },
   );
 
-  if (!user) return null;
+  if (!user) {
+    if (local.error) return <Message detail="Could not open workouts on this device." retry={() => router.replace("/workout")} />;
+    if (!local.ready || loading) return <Message detail="Opening your workout…" busy />;
+    const guestDay = day ?? { id: -1, dayOfWeek: new Date().getDay() || 7, label: null, items: [] };
+    return <Logger key="guest" guestDraft={local.draft} day={guestDay} planName={day ? activePlan?.name ?? "" : ""}
+      catalog={publicCatalog.data ?? []} history={localHistory} historyUnavailable={false} openMatt={coach === "matt"} />;
+  }
   if (loading) return <Message detail="Loading your plan…" busy />;
   if (!day?.items.length) return <Message detail="You have no exercises scheduled today." />;
   if (day.items.some((item) => item.exerciseId != null) && !catalog) {
@@ -116,7 +127,7 @@ export default function WorkoutSessionScreen() {
   }
   if (history.loading) return <Message detail="Loading previous sets…" busy />;
   return <Logger key={user.username} day={day} planName={activePlan?.name ?? ""} catalog={catalog ?? []}
-    openMatt={coach === "matt"} history={history.data ?? EMPTY_HISTORY} historyUnavailable={!!history.error && !history.data} />;
+    openMatt={coach === "matt"} history={localHistory.length ? mergeLocalSessions(history.data ?? EMPTY_HISTORY, localHistory) : history.data ?? EMPTY_HISTORY} historyUnavailable={!!history.error && !history.data} />;
 }
 
 function Header({ action, label, disabled }: { action?: () => void; label?: string; disabled?: boolean }) {
@@ -155,13 +166,15 @@ function Message({ detail, busy, retry }: { detail: string; busy?: boolean; retr
   );
 }
 
-function Logger({ day, planName, catalog, history, historyUnavailable, openMatt }: {
+function Logger({ day, planName, catalog, history, historyUnavailable, openMatt, guestDraft }: {
+  guestDraft?: GuestDraft | null;
   openMatt: boolean; day: DayPlanResponse; planName: string; catalog: Exercise[]; history: SessionResponse[]; historyUnavailable: boolean;
 }) {
   const navigation = useNavigation();
+  const guest = guestDraft !== undefined;
   const { currentSession, saveWorkoutSessions } = useWorkout();
   const { gym } = useGym();
-  const [blocks, setBlocks] = useState(() => buildBlocks(day, catalog, history));
+  const [blocks, setBlocks] = useState(() => guestDraft?.blocks ?? buildBlocks(day, catalog, history));
   const liveBlocks = useRef(blocks);
   const [exerciseMenuKey, setExerciseMenuKey] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState<string | null>(null);
@@ -178,15 +191,15 @@ function Logger({ day, planName, catalog, history, historyUnavailable, openMatt 
   const nextRevision = useRef(0);
   const [equipmentClaim, setEquipmentClaim] = useState(0);
   const appliedHistory = useRef(history);
-  const [startedAt, setStartedAt] = useState<number | null>(null);
-  const [sessionId] = useState(() => `plan-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  const [startedAt, setStartedAt] = useState<number | null>(guestDraft?.startedAt ?? null);
+  const [sessionId] = useState(() => guestDraft?.id ?? `plan-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   const [elapsed, setElapsed] = useState(0);
-  const [restEnabled, setRestEnabled] = useState(false);
-  const [restDuration, setRestDuration] = useState(60);
-  const [restStartedAt, setRestStartedAt] = useState(0);
-  const [restDeadline, setRestDeadline] = useState<number | null>(null);
+  const [restEnabled, setRestEnabled] = useState(guestDraft?.restEnabled ?? false);
+  const [restDuration, setRestDuration] = useState(guestDraft?.restDuration ?? 60);
+  const [restStartedAt, setRestStartedAt] = useState(guestDraft?.restDeadline ? guestDraft.restDeadline - restDuration * 1000 : 0);
+  const [restDeadline, setRestDeadline] = useState<number | null>(guestDraft?.restDeadline ?? null);
   const [restRemaining, setRestRemaining] = useState(0);
-  const nextRowKey = useRef(1000);
+  const nextRowKey = useRef(Math.max(1000, ...(guestDraft?.blocks.flatMap(block => block.rows.map(row => row.key)) ?? [])));
   const [dragging, setDragging] = useState(false);
   const scrollRef = useAnimatedRef<ComponentRef<typeof Animated.ScrollView>>();
   const scrollY = useSharedValue(0);
@@ -194,7 +207,7 @@ function Logger({ day, planName, catalog, history, historyUnavailable, openMatt 
   const cardLayouts = useSharedValue<Record<number, { y: number; height: number }>>({});
   const listTop = useRef(0);
   const onScroll = useAnimatedScrollHandler((event) => { scrollY.value = event.contentOffset.y; });
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirty] = useState(guestDraft != null);
   const [saving, setSaving] = useState(false);
   const [finished, setFinished] = useState(false);
   const [error, setError] = useState("");
@@ -229,8 +242,27 @@ function Logger({ day, planName, catalog, history, historyUnavailable, openMatt 
     return () => clearInterval(interval);
   }, [restDeadline, finished]);
 
+  useEffect(() => {
+    if (!guest || finished || savingRef.current || (!dirty && startedAt == null)) return;
+    void saveGuestDraft({ id: sessionId, blocks, startedAt, restEnabled, restDuration, restDeadline })
+      .catch(() => setError("Could not save the draft on this device."));
+  }, [guest, finished, dirty, blocks, startedAt, sessionId, restEnabled, restDuration, restDeadline]);
+
   usePreventRemove((dirty || startedAt != null) && !finished, ({ data }) => {
     if (savingRef.current) return;
+    if (guest) {
+      Alert.alert("Leave workout?", "You can resume this workout later.", [
+        { text: "Keep logging", style: "cancel" },
+        { text: "Save and leave", onPress: () => {
+          void saveGuestDraft({ id: sessionId, blocks, startedAt, restEnabled, restDuration, restDeadline })
+            .then(() => navigation.dispatch(data.action), () => setError("Could not save this workout draft."));
+        } },
+        { text: "Discard", style: "destructive", onPress: () => {
+          void saveGuestDraft(null).then(() => navigation.dispatch(data.action), () => setError("Could not discard this workout."));
+        } },
+      ]);
+      return;
+    }
     Alert.alert("Discard this workout?", "Sets entered in this workout will be lost.", [
       { text: "Keep logging", style: "cancel" },
       { text: "Discard", style: "destructive", onPress: () => navigation.dispatch(data.action) },
@@ -264,7 +296,7 @@ function Logger({ day, planName, catalog, history, historyUnavailable, openMatt 
   const canStart = !currentSession && blocks.some((block) => block.exerciseId != null);
   function startMatt() {
     if (savingRef.current || (!canStart && startedAt == null)) return;
-    confirmMattVoice(activateMatt);
+    confirmMattVoice(activateMatt, guest);
   }
 
   function activateMatt() {
@@ -568,7 +600,8 @@ function Logger({ day, planName, catalog, history, historyUnavailable, openMatt 
       }];
     });
     try {
-      if (requests.length) await saveWorkoutSessions(requests);
+      if (guest) await finishGuestWorkout(requests);
+      else if (requests.length) await saveWorkoutSessions(requests);
       publish(liveBlocks.current, null);
       setFinished(true);
       return true;
@@ -588,7 +621,7 @@ function Logger({ day, planName, catalog, history, historyUnavailable, openMatt 
         <Text style={s.title}>{checkedCount ? "Workout saved" : "Workout ended"}</Text>
         {checkedCount ? (
           <>
-            <Text style={s.detail}>{checkedCount} {checkedCount === 1 ? "set" : "sets"} logged. History syncs when connected.</Text>
+            <Text style={s.detail}>{checkedCount} {checkedCount === 1 ? "set" : "sets"} logged. {guest ? "Saved on this device." : "History syncs when connected."}</Text>
             <Pressable accessibilityRole="button" style={s.link} onPress={() => router.replace("/history")}>
               <Text style={s.linkText}>View history</Text>
             </Pressable>
@@ -697,7 +730,7 @@ function Logger({ day, planName, catalog, history, historyUnavailable, openMatt 
           contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
           {voice && (
             <View style={s.voicePanel}>
-              <MattVoice compact gym={gym} session={voice.session}
+              <MattVoice compact guest={guest} onPreviewEnd={guest ? () => router.push("/login") : undefined} gym={guest ? null : gym} session={voice.session}
                 opening={voice.opening} cueLine={voice.line} equipmentClaim={equipmentClaim} onTranscript={onTranscript} act={act} />
             </View>
           )}
