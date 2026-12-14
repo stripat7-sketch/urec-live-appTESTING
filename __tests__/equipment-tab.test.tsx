@@ -20,6 +20,7 @@ import {
   setLiveSinceSource,
 } from "@/services/resourceCache";
 import type { MachineDto, FloorPlanResponse } from "@/services/machineAPI";
+import { placeEquipment } from "@/utils/indoorPlacement";
 const mockPush = jest.fn();
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush }),
@@ -34,7 +35,6 @@ const mockApi = {
   listAll: jest.fn(),
   getFloorPlans: jest.fn(),
   getFloorPlan: jest.fn(),
-  getExercisesByEquipmentId: jest.fn(),
 };
 jest.mock("@/services/machineAPI", () => ({
   machineAPI: new Proxy(
@@ -79,7 +79,7 @@ jest.mock("@/components/equipment/IndoorMap", () => {
     },
     default: (p: any) => (
       <Text testID="indoor-map">
-        {`${p.floorId}:${p.machines.length}:${p.highlightedEquipmentId}:${p.matchingEquipmentIds?.size ?? -1}`}
+        {`${p.floorId}:${p.placed.length}:${p.highlightedEquipmentId}:${p.matchingEquipmentIds?.size ?? -1}`}
       </Text>
     ),
   };
@@ -179,9 +179,7 @@ beforeEach(async () => {
   jest.clearAllMocks();
   await clearCache();
   setLiveSinceSource(() => 0);
-  mockApi.listAll.mockResolvedValue([cable, treadmill]);
   mockApi.getFloorPlans.mockResolvedValue(floors);
-  mockApi.getExercisesByEquipmentId.mockResolvedValue([]);
   mockIndoor = false;
 });
 it("preserves Ground during search, then switches and opens a cross-floor result", async () => {
@@ -228,22 +226,17 @@ it("searches places and clears an empty search", async () => {
   fireEvent.press(screen.getAllByText("Clear filters")[0]);
   expect(screen.getByText("Cable Station")).toBeTruthy();
 });
-it("loads equipment before maps and searches legacy exercise metadata", async () => {
-  const { exerciseNames: _e, muscleGroups: _m, ...old } = cable;
-  mockApi.listAll.mockResolvedValue([old]);
-  mockApi.getFloorPlans.mockReturnValue(new Promise(() => {}));
-  mockApi.getExercisesByEquipmentId.mockResolvedValue([
-    { id: 3, name: "Legacy face pull", muscleGroup: "Back" },
+it("lists the machines from the floor plans, not the machine list", async () => {
+  // No floors yet: the backend's one "Gym Floor" (id 0) lists every machine, none of them mapped
+  mockApi.getFloorPlans.mockResolvedValue([
+    { ...floors[0], id: 0, name: "Gym Floor", equipment: [cable, treadmill] },
   ]);
   render(<Equipment />);
   openList();
   await screen.findByText("Cable Station");
-  await waitFor(() =>
-    expect(mockApi.getExercisesByEquipmentId).toHaveBeenCalledWith(1),
-  );
-  fireEvent.changeText(screen.getByLabelText(SEARCH), "legacy");
-  await waitFor(() => expect(screen.getByText("Cable Station")).toBeTruthy());
-  expect(screen.getByText("Location not mapped")).toBeTruthy();
+  expect(screen.getByText("Treadmill")).toBeTruthy();
+  expect(screen.getAllByText("Location not mapped")).toHaveLength(2);
+  expect(mockApi.listAll).not.toHaveBeenCalled();
 });
 describe("full-screen map with sliding panels", () => {
   it("starts with the map full screen, the search panel open and the results closed", async () => {
@@ -366,6 +359,9 @@ describe("Mapbox indoor map (token set)", () => {
   beforeEach(() => {
     mockIndoor = true;
   });
+  // Floor pills read "Level N" plus that floor's machine count (list rows say just "Level N").
+  const pill = (name: string, count = "\\d+") =>
+    screen.queryByText(new RegExp(`^${name}\\s+${count}$`));
   it("shows Level 1 with every machine instead of the backend floors", async () => {
     render(<Equipment />);
     openList();
@@ -385,6 +381,73 @@ describe("Mapbox indoor map (token set)", () => {
     expect(screen.getByTestId("indoor-map").props.children).toBe("l1:2:undefined:1");
     fireEvent.press(screen.getByLabelText(/Treadmill, In Use/));
     expect(screen.getByTestId("indoor-map").props.children).toBe("l1:2:2:1");
+  });
+  it("shows a button for each of the five floors and switches the map to it", async () => {
+    render(<Equipment />);
+    openList();
+    await screen.findByText("Treadmill");
+    for (const name of ["Level 1", "Level 2", "Level 3", "Level 4", "Level 5"]) expect(pill(name)).toBeTruthy();
+    fireEvent.press(screen.getByLabelText(/Treadmill, In Use, Level 1/));
+    expect(screen.getByTestId("indoor-map").props.children).toBe("l1:2:2:-1");
+    // Another floor clears the selection, as the backend floor tabs do.
+    fireEvent.press(pill("Level 4")!);
+    expect(screen.getByTestId("indoor-map").props.children).toBe("l4:2:undefined:-1");
+  });
+  it("shows the admin's numbered copies, and opens the copied machine", async () => {
+    const copy = (n: number, x: number): MachineDto => ({
+      ...treadmill,
+      id: -(2000 + n),
+      typeId: 2,
+      copy: n,
+      name: `Treadmill #${n}`,
+      status: "No live status",
+      floorPlanId: 9,
+      floorX: x,
+      floorY: 100,
+    });
+    mockApi.getFloorPlans.mockResolvedValue([
+      { ...floors[1], id: 9, name: "Level 1", equipment: [copy(1, 100), copy(2, 300)] },
+    ]);
+    render(<Equipment />);
+    openList();
+    await screen.findByText("Treadmill #2");
+    expect(screen.queryByText("Cable Station")).toBeNull(); // the machines themselves are the catalog
+    expect(screen.getByTestId("indoor-map").props.children).toBe("l1:2:undefined:-1");
+    fireEvent.press(screen.getByLabelText(/Treadmill #2, No live status, Level 1/));
+    expect(screen.getByTestId("indoor-map").props.children).toBe("l1:2:-2002:-1");
+    fireEvent.press(screen.getByText("View equipment"));
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: "/machine/[id]",
+      params: { id: "2" },
+    });
+  });
+  it("counts matches per floor and jumps to the floor of a machine picked from the list", async () => {
+    const racks: MachineDto[] = Array.from({ length: 60 }, (_, i) => ({
+      ...cable,
+      id: 100 + i,
+      code: `R${i}`,
+      name: `Rack ${String(i).padStart(2, "0")}`,
+      exercise: "Squat",
+      exerciseNames: ["Squat"],
+      muscleGroups: ["Legs"],
+    }));
+    mockApi.getFloorPlans.mockResolvedValue([{ ...floors[0], equipment: racks }]);
+    const placed = placeEquipment(racks);
+    const last = placed.at(-1)!;
+    expect(last.floorId).toBe("l5"); // the zones fill Level 1, then 2, 4 and 5
+    render(<Equipment />);
+    openList();
+    await screen.findByText("Rack 00");
+    for (const [name, id] of [["Level 1", "l1"], ["Level 2", "l2"], ["Level 3", "l3"], ["Level 4", "l4"], ["Level 5", "l5"]]) {
+      const n = placed.filter((p) => p.floorId === id).length;
+      expect(n > 0).toBe(id !== "l3"); // no Fitness on Level 3
+      expect(pill(name, String(n))).toBeTruthy();
+    }
+    fireEvent.changeText(screen.getByLabelText(SEARCH), "Rack 59");
+    for (const [name, n] of [["Level 1", "0"], ["Level 2", "0"], ["Level 3", "0"], ["Level 4", "0"], ["Level 5", "1"]])
+      expect(pill(name, n)).toBeTruthy();
+    fireEvent.press(screen.getByLabelText(/Rack 59, Available, Level 5/));
+    expect(screen.getByTestId("indoor-map").props.children).toBe(`l5:60:${last.machine.id}:1`);
   });
 });
 

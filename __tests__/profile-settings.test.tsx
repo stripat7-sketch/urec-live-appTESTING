@@ -56,6 +56,10 @@ jest.mock("@/services/socialAPI", () => ({
   socialAPI: { updateMyProfile: (...args: unknown[]) => mockUpdateMyProfile(...args) },
 }));
 
+const switchNamed = (label: string) =>
+  screen.UNSAFE_getAllByType(Switch).find((s) => s.props.accessibilityLabel === label)!;
+const publicSwitch = () => switchNamed("Public profile");
+
 describe("Profile settings", () => {
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -116,17 +120,17 @@ describe("Profile settings", () => {
   it("saves the Public Profile switch", async () => {
     mockUpdateMyProfile.mockResolvedValue({});
     const settings = renderSettings();
-    expect(screen.UNSAFE_getByType(Switch).props.value).toBe(false);
+    expect(publicSwitch().props.value).toBe(false);
 
     await act(async () => {
-      fireEvent(screen.UNSAFE_getByType(Switch), "valueChange", true);
+      fireEvent(publicSwitch(), "valueChange", true);
     });
 
     expect(mockUpdateMyProfile).toHaveBeenCalledWith({ profileVisibility: "PUBLIC" });
-    expect(screen.UNSAFE_getByType(Switch).props.value).toBe(true);
+    expect(publicSwitch().props.value).toBe(true);
     settings.unmount();
     renderSettings();
-    expect(screen.UNSAFE_getByType(Switch).props.value).toBe(true);
+    expect(publicSwitch().props.value).toBe(true);
   });
 
   it("puts the Public Profile switch back if saving fails", async () => {
@@ -134,9 +138,9 @@ describe("Profile settings", () => {
     renderSettings();
 
     await act(async () => {
-      fireEvent(screen.UNSAFE_getByType(Switch), "valueChange", true);
+      fireEvent(publicSwitch(), "valueChange", true);
     });
 
-    expect(screen.UNSAFE_getByType(Switch).props.value).toBe(false);
+    expect(publicSwitch().props.value).toBe(false);
   });
 });

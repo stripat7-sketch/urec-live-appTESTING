@@ -2,7 +2,7 @@
 
 The Equipment tab's floor map now fills the whole screen. What used to sit above and below it slides over the map instead of pushing it around:
 
-- **Top panel** (gym name, Scan QR, search and filters, floor tabs, live status, Refresh): open by default. Swipe it up or tap the grab bar at its bottom to hide it. A small pill then stays at the top showing the floor (and the search, if any). Tap the pill or pull it down to bring the panel back.
+- **Top panel** (gym name, search and filters, floor tabs, live status, Refresh): open by default. Swipe it up or tap the grab bar at its bottom to hide it. A small pill then stays at the top showing the floor (and the search, if any). Tap the pill or pull it down to bring the panel back.
 - **Results sheet** (equipment and places list, legend): closed by default. Only its title bar ("Equipment & places (N)", "N on Ground · N elsewhere") shows at the bottom. Swipe up on the title bar or tap it to open the list. Swipe down or tap again to close it. The list scrolls on its own and never moves the sheet.
 - **Selected item**: picking a pin, a room or a list row closes the list and shows the item's card (status, exercises, View equipment) in the closed sheet, under the title.
 - Pressing the keyboard's search key opens the list. A new search or filter starts the list at the top.
@@ -11,7 +11,7 @@ The Equipment tab's floor map now fills the whole screen. What used to sit above
 
 ## Setup
 
-From the workspace root (Windows, Git Bash): `./runall.sh --map-demo backend app`. This starts the backend on the local map demo (four illustrative floors, 160 machines) and the app on the emulator. Sign in as `mapmember` / `MapDemo2026!`.
+From the workspace root (Windows, Git Bash): `./runall.sh --map-demo backend app`. This starts the backend on the local map demo (the building's Levels 1 to 5 and 160 machines; the machines start unplaced, so for the SVG map place a few first in the admin Floor Map, see `docs/MAP_PLACEMENT_TESTING.md`) and the app on the emulator. Sign in as `mapmember` / `MapDemo2026!`.
 
 Without the launcher: start the backend with the `map-demo` profile (see `EQUIPMENT_MAP_TESTING.md`), then `npm run android` (or `npm run ios`) in this repository.
 
