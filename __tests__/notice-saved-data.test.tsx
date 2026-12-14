@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react-native";
+import "react-native-gesture-handler/jestSetup";
+import { fireEvent, render, screen } from "@testing-library/react-native";
 import { AxiosError } from "axios";
 import React from "react";
 import { View } from "react-native";
@@ -21,6 +22,7 @@ jest.mock("@/contexts/GymContext", () => ({
   useGym: () => ({ gym: { id: 1, name: "UREC" }, loading: false }),
 }));
 jest.mock("@/components/FloorMap", () => () => null);
+jest.mock("@/components/equipment/IndoorMap", () => ({ indoorMapEnabled: false }));
 jest.mock("@/services/websocketService", () => ({
   __esModule: true,
   default: {
@@ -76,6 +78,7 @@ describe("The unreachable notice with saved data", () => {
     );
 
     expect(await screen.findByText("Can't reach UREC Live")).toBeTruthy();
+    fireEvent.press(screen.getByLabelText("Show equipment list"));
     expect(screen.getByText("Cable Station")).toBeTruthy();
     expect(screen.queryByText("Loading machines...")).toBeNull();
   });
