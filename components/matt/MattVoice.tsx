@@ -1,9 +1,11 @@
+
+import { guestAiAPI, guestAiError } from "@/services/guestAiAPI";
 import {
   ConversationProvider,
   useConversation,
 } from "@elevenlabs/react-native";
 import { AudioDeviceModule, AudioEngineMuteMode, AudioSession } from "@livekit/react-native";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   PermissionsAndroid,
   Platform,
@@ -44,9 +46,10 @@ async function gymContext(gym: Props["gym"], exercise?: string) {
 
 type Props = {
   gym?: { id: number; name: string } | null;
-  username: string;
   session: MattSession;
   compact?: boolean;
+  guest?: boolean;
+  onPreviewEnd?: () => void;
   equipmentClaim?: number;
   opening?: string;
   cueLine?: string;
@@ -79,6 +82,10 @@ function VoiceControls(props: Props) {
   const live = useRef(props);
   live.current = props;
   const [error, setError] = useState("");
+  const [remaining, setRemaining] = useState<number | null>(null);
+  const [previewEnded, setPreviewEnded] = useState(false);
+  const tokenDuration = useRef<number | null>(null);
+  const deadline = useRef<number | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [lastLine, setLastLine] = useState("");
   const accepting = useRef(false);
@@ -103,13 +110,13 @@ function VoiceControls(props: Props) {
   const paused = useRef(false);
   const announced = useRef(props.session.revision);
   const reconnect = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  function scheduleReconnect() {
+  const scheduleReconnect = useCallback(() => {
     clearTimeout(reconnect.current);
-    if (paused.current || retryCount.current == null) return;
+    if (props.guest || paused.current || retryCount.current == null) return;
     const delay = Math.min(30000, 2500 * 2 ** retryCount.current);
     retryCount.current += 1;
     reconnect.current = setTimeout(() => setAttempt((n) => n + 1), delay);
-  }
+  }, [props.guest]);
 
   const conversation = useConversation({
     onConnect: () => {
@@ -117,6 +124,10 @@ function VoiceControls(props: Props) {
       setError("");
       retryCount.current = 0;
       accepting.current = true;
+      if (live.current.guest && tokenDuration.current != null && deadline.current == null) {
+        deadline.current = Date.now() + tokenDuration.current * 1000;
+        setRemaining(tokenDuration.current);
+      }
       if (live.current.compact) apiRef.current.sendContextualUpdate(voiceEditGuidance);
       if (waiting.current) setWaiting(true);
       void AudioSession.getAudioOutputs()
@@ -172,6 +183,10 @@ function VoiceControls(props: Props) {
       accepting.current = false;
       reply.current = null;
       if (paused.current) return;
+      if (live.current.guest && tokenDuration.current != null) {
+        setPreviewEnded(true);
+        return;
+      }
       setError("Voice disconnected. You can keep logging below.");
       scheduleReconnect();
     },
@@ -306,7 +321,9 @@ function VoiceControls(props: Props) {
           )) !== "granted"
         )
           throw new Error("Microphone permission is required.");
-        const { data } = await api.post<{ token: string }>("/matt/voice-token");
+        const guestToken = props.guest ? await guestAiAPI.matt() : null;
+        if (guestToken) tokenDuration.current = guestToken.durationSeconds;
+        const token = guestToken?.token ?? (await api.post<{ token: string }>("/matt/voice-token")).data.token;
         if (!active) return;
         if (Platform.OS === "ios") {
           // Input-node muting can leave capture silent when LiveKit starts the next room.
@@ -320,11 +337,11 @@ function VoiceControls(props: Props) {
         }
         const context = await gymContext(live.current.gym, live.current.session.queue[0]?.name);
         if (!active || paused.current) return;
-        const { session, username, opening, compact } = live.current;
+        const { session, opening, compact } = live.current;
         announced.current = session.revision;
         apiRef.current.startSession({
           connectionType: "webrtc",
-          conversationToken: data.token,
+          conversationToken: token,
           overrides: { agent: { firstMessage: waiting.current ? "" : opening ?? cue(session), language: "en" } },
           dynamicVariables: {
             urec_pocket_mode: true,
@@ -336,14 +353,25 @@ function VoiceControls(props: Props) {
                   " Use the tools to log a set, skip an exercise, or end the workout. Do not log a set from a target confirmation.",
               } : {}),
             }),
-            user_name: username,
+            user_name: "",
             coaching_style: "standard",
           },
         });
-      } catch {
+      } catch (reason) {
         if (active) {
           await stop();
           if (!active) return;
+          if (props.guest) {
+            const type = guestAiError(reason);
+            if (type === "exhausted" || tokenDuration.current != null) {
+              setPreviewEnded(true);
+              return;
+            }
+            setError(type === "offline" ? "Connect to the internet to use Matt."
+              : type === "rate" ? "Matt is busy right now. Try again shortly."
+              : "Matt could not connect. Check microphone access and try again.");
+            return;
+          }
           setError(
             "Matt could not connect. Check microphone access and your connection, or use the workout controls.",
           );
@@ -359,7 +387,30 @@ function VoiceControls(props: Props) {
       interruption.remove();
       void stop();
     };
-  }, [attempt]);
+  }, [attempt, props.guest, scheduleReconnect]);
+
+  useEffect(() => {
+    if (!props.guest || conversation.status !== "connected" || deadline.current == null || previewEnded) return;
+    const update = () => {
+      const seconds = Math.max(0, Math.ceil(((deadline.current ?? Date.now()) - Date.now()) / 1000));
+      setRemaining(seconds);
+      if (seconds > 0) return;
+      paused.current = true;
+      accepting.current = false;
+      setPreviewEnded(true);
+      apiRef.current.endSession();
+    };
+    const interval = setInterval(update, 1000);
+    update();
+    return () => clearInterval(interval);
+  }, [conversation.status, previewEnded, props.guest]);
+
+  useEffect(() => {
+    if (!previewEnded) return;
+    paused.current = true;
+    accepting.current = false;
+    void mattPocket.stop();
+  }, [previewEnded]);
 
   useEffect(() => {
     if (lastClaim.current === props.equipmentClaim) return;
@@ -393,18 +444,29 @@ function VoiceControls(props: Props) {
 
   return (
     <View style={{ gap: 6, alignItems: props.compact ? "flex-start" : "center" }}>
+      {props.guest && previewEnded && <View>
+        <Text accessibilityLiveRegion="polite">Matt’s preview ended. You can keep logging this workout.</Text>
+        {props.onPreviewEnd && <Pressable accessibilityRole="button" onPress={props.onPreviewEnd}>
+          <Text style={{ color: "#216C50", paddingVertical: 12 }}>Sign in to keep using Matt</Text>
+        </Pressable>}
+      </View>}
+      {props.guest && !previewEnded && <Text accessibilityLabel="Matt preview time remaining" style={{ color: "#365F4B" }}>
+        {remaining == null ? "Matt preview · up to 10 minutes"
+          : `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")} left with Matt`}
+      </Text>}
+      {remaining != null && remaining <= 30 && !previewEnded && <Text accessibilityLiveRegion="polite">Matt’s preview ends soon.</Text>}
       {!props.compact && <MattAvatar size={110} speaking={conversation.isSpeaking} />}
-      <Text accessibilityLiveRegion="polite" style={{ color: "#365F4B" }}>
+      {!previewEnded && <Text accessibilityLiveRegion="polite" style={{ color: "#365F4B" }}>
         {conversation.status === "connected"
           ? waitingForEquipment ? "Waiting until you’re ready" : conversation.isSpeaking ? "Matt is speaking" : "Matt is listening"
           : error || "Connecting to Matt…"}
-      </Text>
+      </Text>}
       {!waitingForEquipment && !!lastLine && conversation.status === "connected" && (
         <Text style={{ color: "#223E31", textAlign: props.compact ? "left" : "center" }}>
           {lastLine}
         </Text>
       )}
-      {!!error && conversation.status !== "connected" && conversation.status !== "connecting" && (
+      {!previewEnded && !!error && conversation.status !== "connected" && conversation.status !== "connecting" && (
         <Pressable accessibilityRole="button" onPress={() => setAttempt((n) => n + 1)}>
           <Text style={{ minHeight: 44, textAlignVertical: "center", color: "#216C50" }}>Reconnect voice</Text>
         </Pressable>

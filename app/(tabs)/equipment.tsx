@@ -1,3 +1,5 @@
+import GuestSignIn from "@/components/GuestSignIn";
+import { useAuth } from "@/contexts/AuthContext";
 import React, {
   useCallback,
   useEffect,
@@ -36,6 +38,11 @@ import { markerColor } from "@/components/EquipmentMarker";
 import { isPositioned, MapResult, searchEquipment } from "@/utils/equipmentMap";
 
 export default function Equipment() {
+  const { user } = useAuth();
+  return user ? <EquipmentContent /> : <GuestSignIn title="Equipment" description="Sign in to connect to your gym and view its equipment and floor map." />;
+}
+
+function EquipmentContent() {
   const { gym, loading } = useGym(),
     router = useRouter();
   if (loading)

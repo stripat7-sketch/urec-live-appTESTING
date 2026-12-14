@@ -1,3 +1,5 @@
+import GuestSignIn from "@/components/GuestSignIn";
+import { GuestBackupStatus } from "@/components/profile/GuestBackup";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -13,6 +15,24 @@ import { useMemberProfile } from "@/hooks/useMemberProfile";
 import { calendarDate } from "@/utils/historyCalendar";
 
 export default function Profile() {
+  const { user } = useAuth();
+  const router = useRouter();
+  if (!user) return (
+    <ProfilePage title="Profile">
+      <GuestSignIn embedded title="Saved on this device"
+        description="Deleting the app or losing this device can erase your local workouts. Create an account to back them up." />
+      <ProfileGroup title="Your progress">
+        <ProfileRow icon="chart-line" title="Training progress" description="Sessions, volume and personal records"
+          onPress={() => router.push("/profile/training-progress")} />
+        <ProfileRow icon="calendar-check-outline" title="Workout plan" description="Set your weekly workout schedule"
+          onPress={() => router.push("/settings/plan")} />
+      </ProfileGroup>
+    </ProfilePage>
+  );
+  return <MemberProfile />;
+}
+
+function MemberProfile() {
   const router = useRouter();
   const { user } = useAuth();
   const { activePlan } = usePlan();
@@ -36,6 +56,7 @@ export default function Profile() {
         <Text style={styles.username}>{user?.username || "User"}</Text>
         {!!user?.email && <Text style={styles.email}>{user.email}</Text>}
       </View>
+      {user && <GuestBackupStatus owner={user.username} />}
       <View style={styles.streak}>
         <View style={styles.metrics}>
           <View style={styles.metric}>

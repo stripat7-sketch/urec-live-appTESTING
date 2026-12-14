@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMemberProfile } from "@/hooks/useMemberProfile";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { useAuth } from "@/contexts/AuthContext";
@@ -7,6 +7,41 @@ import WeeklyChart from "@/components/WeeklyChart";
 import PRList from "@/components/PRList";
 import { ProgressButton, ProgressSegments } from "@/components/profile/ProgressControls";
 import { workoutColors as c } from "@/components/workout/palette";
+
+import { localSessionResponses, useGuestData } from "@/services/guestWorkouts";
+import type { SessionResponse } from "@/services/sessionAPI";
+
+function localProgress(sessions: SessionResponse[]) {
+  if (!sessions.length) return undefined;
+  const sessionsPerWeek: Record<string, number> = {};
+  const volumePerWeek: Record<string, number> = {};
+  const muscleGroupBreakdown: Record<string, number> = {};
+  const records: Record<string, number> = {};
+  let totalDurationSeconds = 0;
+  let totalVolumeLbs = 0;
+  for (const session of sessions) {
+    const started = new Date(session.startedAt);
+    const thursday = new Date(Date.UTC(started.getFullYear(), started.getMonth(), started.getDate()));
+    thursday.setUTCDate(thursday.getUTCDate() + 4 - (thursday.getUTCDay() || 7));
+    const year = thursday.getUTCFullYear();
+    const week = Math.ceil(((thursday.getTime() - Date.UTC(year, 0, 1)) / 86_400_000 + 1) / 7);
+    const key = `${year}-W${String(week).padStart(2, "0")}`;
+    const volume = (session.setDetails ?? []).reduce((sum, set) => sum + (set.reps ?? 0) * (set.weightLbs ?? 0), 0);
+    const max = Math.max(0, ...(session.setDetails ?? []).map(set => set.weightLbs ?? 0));
+    if (session.exerciseName && max > (records[session.exerciseName] ?? 0)) records[session.exerciseName] = max;
+    sessionsPerWeek[key] = (sessionsPerWeek[key] ?? 0) + 1;
+    volumePerWeek[key] = (volumePerWeek[key] ?? 0) + volume;
+    const muscle = session.muscleGroup;
+    muscleGroupBreakdown[muscle] = (muscleGroupBreakdown[muscle] ?? 0) + 1;
+    totalVolumeLbs += volume;
+    totalDurationSeconds += session.durationSeconds;
+  }
+  return {
+    stats: { totalSessions: sessions.length, totalDurationSeconds, totalVolumeLbs, sessionsPerWeek, volumePerWeek, muscleGroupBreakdown },
+    prs: Object.entries(records).map(([exerciseName, maxWeightLbs]) => ({ exerciseName, maxWeightLbs }))
+      .sort((a, b) => b.maxWeightLbs - a.maxWeightLbs),
+  };
+}
 
 const chartModes = [
   { label: "Sessions", value: "sessions" },
@@ -28,7 +63,14 @@ function formatVolume(lbs: number): string {
 
 export default function TrainingProgress() {
   const { user } = useAuth();
-  const { data: profile, loading, error, refresh } = useMemberProfile(user?.username);
+  const member = useMemberProfile(user?.username);
+  const guest = useGuestData(!user);
+  const onDevice = useMemo(() => user ? undefined : localProgress(localSessionResponses(guest.sessions, null)),
+    [guest.sessions, user]);
+  const profile = user ? member.data : onDevice;
+  const loading = user ? member.loading : !guest.ready && !guest.error;
+  const error = user ? member.error : guest.error;
+  const refresh = member.refresh;
   const [chartMode, setChartMode] = useState<"sessions" | "volume">("sessions");
   if (!profile?.stats) {
     return (

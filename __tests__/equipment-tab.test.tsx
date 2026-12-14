@@ -450,3 +450,7 @@ describe("Mapbox indoor map (token set)", () => {
     expect(screen.getByTestId("indoor-map").props.children).toBe(`l5:60:${last.machine.id}:1`);
   });
 });
+
+jest.mock("@/contexts/AuthContext", () => ({
+  useAuth: () => ({ user: { username: "sam" } }),
+}));

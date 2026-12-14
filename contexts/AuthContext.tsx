@@ -1,3 +1,4 @@
+import { beginGuestBackup, discardGuestBackup } from "@/services/guestWorkouts";
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, ReactNode, useContext, useEffect, useState } from 'react';
 import { authAPI, setAuthFailureHandler } from '../services/authAPI';
@@ -7,6 +8,7 @@ import { disableNudgeNotifications } from '../services/workoutNudgeNotifications
 interface User {
   username: string;
   email: string;
+  backupOnCreate?: boolean;
 }
 
 interface AuthContextType {
@@ -15,12 +17,25 @@ interface AuthContextType {
   signIn: (username: string, password: string) => Promise<void>;
   signInWithGoogle: (idToken: string) => Promise<void>;
   signUp: (username: string, email: string, password: string) => Promise<void>;
-  signOut: () => Promise<void>;
+  signOut: (options?: { deletedAccount?: boolean }) => Promise<void>;
   restoreToken: () => Promise<void>;
   isSignedIn: boolean;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+async function prepareNewAccountBackup(user: User): Promise<User> {
+  if (!user.backupOnCreate) return user;
+  try {
+    await beginGuestBackup(user.username, true);
+    const ready = { username: user.username, email: user.email };
+    await AsyncStorage.setItem("user", JSON.stringify(ready));
+    return ready;
+  } catch {
+    // Keep the consent from registration so the next restore can retry local storage.
+    return user;
+  }
+}
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
@@ -46,7 +61,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       const accessToken = await AsyncStorage.getItem('accessToken');
 
       if (userData && accessToken) {
-        setUser(JSON.parse(userData));
+        setUser(await prepareNewAccountBackup(JSON.parse(userData)));
         setIsSignedIn(true);
       } else {
         setUser(null);
@@ -89,6 +104,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     refreshToken: string;
     username: string;
     email: string;
+    accountCreated?: boolean;
   }) => {
     await AsyncStorage.setItem('accessToken', response.accessToken);
     await AsyncStorage.setItem('refreshToken', response.refreshToken);
@@ -98,6 +114,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       email: response.email,
     };
     await AsyncStorage.setItem('user', JSON.stringify(userData));
+    if (response.accountCreated) await beginGuestBackup(userData.username, true).catch(() => {});
     setUser(userData);
     setIsSignedIn(true);
   };
@@ -116,41 +133,38 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     try {
       const response = await authAPI.register(username, email, password);
 
-      // Store tokens
-      await AsyncStorage.setItem('accessToken', response.accessToken);
-      await AsyncStorage.setItem('refreshToken', response.refreshToken);
-
-      // Store user info
-      const userData: User = {
-        username: response.username,
-        email: response.email,
-      };
-      await AsyncStorage.setItem('user', JSON.stringify(userData));
-
-      setUser(userData);
-      setIsSignedIn(true);
+      await persistAuthenticatedUser({ ...response, accountCreated: true });
     } catch (error) {
       console.error('Sign up error:', error);
       throw error;
     }
   };
 
-  const signOut = async () => {
+  const signOut = async ({ deletedAccount = false } = {}) => {
     try {
       setLoading(true);
-      if (user) await disableNudgeNotifications(user.username).catch(() => {});
-      // Clear stored tokens and user data
-      await AsyncStorage.removeItem('accessToken');
-      await AsyncStorage.removeItem('refreshToken');
-      await AsyncStorage.removeItem('user');
-      // ...and the saved copies of this member's stats, history and messages
+      if (user && !deletedAccount) await disableNudgeNotifications(user.username).catch(() => {});
+      const keys = ['accessToken', 'refreshToken', 'user'];
+      if (deletedAccount && user) {
+        const { username } = user;
+        await discardGuestBackup(username).catch(() => {});
+        keys.push(
+          `active_workout:${username}`,
+          `pending_workout_sessions:${username}`,
+          `gym:${username}`,
+          `matt:session:${username}`,
+          `weekly_workout_targets:${username}`,
+          `body-measurements:${encodeURIComponent(username)}`,
+          `workout-nudge-token:${username}`,
+        );
+      }
+      await AsyncStorage.multiRemove(keys);
       await clearUserCache();
-
-      setUser(null);
-      setIsSignedIn(false);
     } catch (error) {
       console.error('Sign out error:', error);
     } finally {
+      setUser(null);
+      setIsSignedIn(false);
       setLoading(false);
     }
   };

@@ -1,3 +1,4 @@
+import { useGuestCatalog } from "@/services/guestWorkouts";
 import React, { useMemo, useState } from "react";
 import { ActivityIndicator, FlatList, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Image } from "expo-image";
@@ -16,7 +17,9 @@ export default function PlanExercisePicker({ existingIds, dayName, addLabel = "A
   existingIds: number[]; dayName: string; addLabel?: string; onClose: () => void; onAdd: (items: Exercise[]) => void;
 }) {
   const { user } = useAuth();
-  const catalog = useCachedResource(user ? cacheKeys.planCatalog(user.username) : null, fetchPlanCatalog, { staleTime: STALE_MS.catalog });
+  const guestCatalog = useGuestCatalog(!user);
+  const memberCatalog = useCachedResource(user ? cacheKeys.planCatalog(user.username) : null, fetchPlanCatalog, { staleTime: STALE_MS.catalog });
+  const catalog = user ? memberCatalog : guestCatalog;
   const [search, setSearch] = useState("");
   const [muscle, setMuscle] = useState("");
   const [equipment, setEquipment] = useState("");

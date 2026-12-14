@@ -92,3 +92,7 @@ describe("The unreachable notice with saved data", () => {
     expect(screen.queryByText("Loading machines...")).toBeNull();
   });
 });
+
+jest.mock("@/contexts/AuthContext", () => ({
+  useAuth: () => ({ user: { username: "sam" } }),
+}));
