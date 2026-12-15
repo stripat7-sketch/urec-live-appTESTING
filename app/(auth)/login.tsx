@@ -3,13 +3,13 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import {
-    ActivityIndicator,
-    Alert,
-    Pressable,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
 } from "react-native";
 import { UNREACHABLE_COPY } from "@/constants/backendStatus";
 import { unreachableKind } from "@/services/backendStatus";
@@ -43,16 +43,22 @@ export default function LoginScreen() {
         Alert.alert("Error", "Passwords do not match.");
         return;
       }
-      
+
       try {
         setLoading(true);
         await signUp(username, email, password);
         Alert.alert("Success", "Registration successful!");
-        router.replace("/(tabs)");
+        router.replace("/onboarding/goals");
       } catch (error: any) {
         const unreachable = unreachableKind(error);
-        if (unreachable) Alert.alert("Couldn't register", UNREACHABLE_COPY[unreachable].short);
-        else Alert.alert("Registration Failed", error.response?.data?.message || "Failed to register. Please try again.");
+        if (unreachable)
+          Alert.alert("Couldn't register", UNREACHABLE_COPY[unreachable].short);
+        else
+          Alert.alert(
+            "Registration Failed",
+            error.response?.data?.message ||
+              "Failed to register. Please try again.",
+          );
       } finally {
         setLoading(false);
       }
@@ -64,8 +70,14 @@ export default function LoginScreen() {
       } catch (error: any) {
         // Without this, a server that can't be reached looked like a wrong password
         const unreachable = unreachableKind(error);
-        if (unreachable) Alert.alert("Couldn't sign in", UNREACHABLE_COPY[unreachable].short);
-        else Alert.alert("Login Failed", error.response?.data?.message || "Invalid credentials. Please try again.");
+        if (unreachable)
+          Alert.alert("Couldn't sign in", UNREACHABLE_COPY[unreachable].short);
+        else
+          Alert.alert(
+            "Login Failed",
+            error.response?.data?.message ||
+              "Invalid credentials. Please try again.",
+          );
       } finally {
         setLoading(false);
       }
@@ -86,7 +98,8 @@ export default function LoginScreen() {
           ? "The server took too long to wake up. Please try Google sign-in again."
           : unreachable
             ? UNREACHABLE_COPY[unreachable].short
-            : error.response?.data?.error || "Google sign-in failed. Please try again.",
+            : error.response?.data?.error ||
+              "Google sign-in failed. Please try again.",
       );
     } finally {
       setGooglePending(false);
@@ -95,7 +108,10 @@ export default function LoginScreen() {
   };
 
   return (
-    <LinearGradient colors={["#ffffff", "#f5f5f5", "#ffffff"]} style={{ flex: 1 }}>
+    <LinearGradient
+      colors={["#ffffff", "#f5f5f5", "#ffffff"]}
+      style={{ flex: 1 }}
+    >
       <View style={styles.container}>
         <MaterialCommunityIcons name="dumbbell" size={64} color="#00ff88" />
         <Text style={styles.title}>UREC Live</Text>
@@ -145,8 +161,8 @@ export default function LoginScreen() {
           />
         )}
 
-        <Pressable 
-          style={[styles.button, loading && styles.buttonDisabled]} 
+        <Pressable
+          style={[styles.button, loading && styles.buttonDisabled]}
           onPress={handleAuth}
           disabled={loading}
         >
@@ -166,21 +182,31 @@ export default function LoginScreen() {
               <Text style={styles.dividerText}>or</Text>
               <View style={styles.dividerLine} />
             </View>
-            <GoogleSignInButton disabled={loading} onToken={handleGoogleToken} />
+            <GoogleSignInButton
+              disabled={loading}
+              onToken={handleGoogleToken}
+            />
             {googlePending ? (
-              <Text style={styles.statusText}>Signing you in. The server may take a few minutes to wake up.</Text>
+              <Text style={styles.statusText}>
+                Signing you in. The server may take a few minutes to wake up.
+              </Text>
             ) : null}
-            {googleError ? <Text style={styles.errorText}>{googleError}</Text> : null}
+            {googleError ? (
+              <Text style={styles.errorText}>{googleError}</Text>
+            ) : null}
           </>
         )}
 
-        <Pressable onPress={() => {
-          setIsRegistering(!isRegistering);
-          setUsername("");
-          setEmail("");
-          setPassword("");
-          setConfirmPassword("");
-        }} disabled={loading}>
+        <Pressable
+          onPress={() => {
+            setIsRegistering(!isRegistering);
+            setUsername("");
+            setEmail("");
+            setPassword("");
+            setConfirmPassword("");
+          }}
+          disabled={loading}
+        >
           <Text style={styles.toggleText}>
             {isRegistering
               ? "Already have an account? Login"
@@ -265,4 +291,3 @@ const styles = StyleSheet.create({
     width: "90%",
   },
 });
-
