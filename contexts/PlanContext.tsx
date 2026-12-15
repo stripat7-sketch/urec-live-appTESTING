@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { planAPI, TodayPlanResponse, WorkoutPlanResponse } from "@/services/planAPI";
+import { useGuestData, localSessionResponses } from "@/services/guestWorkouts";
 import { useAuth } from "@/contexts/AuthContext";
 
 interface PlanContextType {
@@ -14,28 +15,35 @@ interface PlanContextType {
 const PlanContext = createContext<PlanContextType | undefined>(undefined);
 
 export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isSignedIn } = useAuth();
+  const { isSignedIn, user } = useAuth();
+  const local = useGuestData(!isSignedIn);
+  const account = React.useRef(user?.username);
+  account.current = user?.username;
   const [activePlan, setActivePlan] = useState<WorkoutPlanResponse | null>(null);
   const [todayPlan, setTodayPlan] = useState<TodayPlanResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
   const refreshActivePlan = useCallback(async () => {
+    const owner = user?.username;
+    if (!owner) return;
     try {
       const plan = await planAPI.getMyPlan();
-      setActivePlan(plan);
+      if (account.current === owner) setActivePlan(plan);
     } catch {
-      setActivePlan(null);
+      if (account.current === owner) setActivePlan(null);
     }
-  }, []);
+  }, [user?.username]);
 
   const refreshTodayPlan = useCallback(async () => {
+    const owner = user?.username;
+    if (!owner) return;
     try {
       const today = await planAPI.getTodayPlan();
-      setTodayPlan(today);
+      if (account.current === owner) setTodayPlan(today);
     } catch {
-      setTodayPlan(null);
+      if (account.current === owner) setTodayPlan(null);
     }
-  }, []);
+  }, [user?.username]);
 
   useEffect(() => {
     if (isSignedIn) {
@@ -47,11 +55,34 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [isSignedIn, refreshActivePlan, refreshTodayPlan]);
 
+  const localPlan = React.useMemo<WorkoutPlanResponse | null>(() => local.routine && ({
+    ...local.routine.plan, id: -1, active: true, visibility: "PRIVATE", createdAt: "", updatedAt: "",
+    days: local.routine.plan.days.map(day => ({
+      ...day, id: day.dayOfWeek, label: day.label ?? null,
+      items: day.items.map((item, index) => ({ ...item, id: index + 1, sortOrder: index })),
+    })),
+  }), [local.routine]);
+  const localToday = React.useMemo<TodayPlanResponse | null>(() => {
+    const now = new Date();
+    const dayOfWeek = now.getDay() || 7;
+    const day = localPlan?.days.find(item => item.dayOfWeek === dayOfWeek);
+    if (!localPlan || !day) return null;
+    const completed = localSessionResponses(local.sessions, null)
+      .filter(session => new Date(session.endedAt ?? session.startedAt).toDateString() === now.toDateString());
+    return {
+      dayOfWeek, label: day.label, planName: localPlan.name, planActive: true,
+      items: day.items.map(item => {
+        const completedCount = completed.filter(session => session.exerciseId === item.exerciseId).length;
+        return { ...item, completedCount, completed: completedCount >= item.targetCount };
+      }),
+    };
+  }, [local.sessions, localPlan]);
+  const visibleToday = isSignedIn ? todayPlan : localToday;
   const value: PlanContextType = {
-    activePlan,
-    todayPlan,
-    hasPlanForToday: todayPlan !== null,
-    loading,
+    activePlan: isSignedIn ? activePlan : localPlan,
+    todayPlan: visibleToday,
+    hasPlanForToday: visibleToday !== null,
+    loading: isSignedIn ? loading : !local.ready && !local.error,
     refreshActivePlan,
     refreshTodayPlan,
   };

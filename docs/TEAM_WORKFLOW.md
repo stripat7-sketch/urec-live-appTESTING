@@ -62,6 +62,12 @@ Usually use `npm run android` to build, install, and start Metro. If restricting
 
 Persist required native configuration through app configuration/config plugins or a versioned, repeatable integration script. Track intentional native source changes, including custom watch targets; do not leave required source only in ignored local files. Record regeneration steps in its PR. Review `package.json` and lockfile changes after prebuild; keep dependency changes intentional.
 
+## App Store build backend
+
+Set `EXPO_PUBLIC_BACKEND_ORIGIN` in the EAS project's production environment to the approved public HTTPS API origin, without `/api` or `/ws`. The production profile selects that environment and fails before dependency installation if the origin is missing or unsuitable. For a direct Xcode archive, export the same variable and run `node scripts/validate-production-origin.cjs --production` before archiving. Check health, sign-in and live chat on the resulting TestFlight build over cellular.
+
+Deploy and verify the matching backend before enabling the app's in-app deletion flow for users. Use a synthetic account to exercise Profile → Settings → Delete account, including a check that the former credentials can no longer sign in.
+
 ## Local backend connections
 
 Each developer runs their own backend with their own development database and environment:
@@ -148,3 +154,9 @@ Maintain identical copies of this workflow in backend, app, and admin because th
 5. Add a shared API contract and a small cross-repository smoke test for login, equipment status, and WebSocket updates.
 
 These items are pending; this document does not configure CI, repository protections, runtimes, or database isolation automatically.
+
+## App Store chat moderation check
+
+Use two disposable member accounts on the matching app and backend. Open Community Chat on both. Long-press the second account's message, choose **Block member**, and confirm. Verify the message disappears, neither account receives the other's new posts or DMs, and reopening both chats keeps blocked history hidden. In Profile → Settings → Blocked members, unblock the account and verify chatting resumes. Test a synthetic prohibited phrase and confirm the sender sees feedback and nobody receives it.
+
+Keep production chat media disabled until photo and third-party media posting have an approved moderation workflow. The API config is `CHAT_MODERATION_MEDIA_ENABLED` (default false). The app reads the setting and hides media posting controls when disabled. The server applies a starter text policy and supports an optional comma-separated `CHAT_MODERATION_ADDITIONAL_PHRASES` list. Review existing content and exercise staff reporting and response before App Review.

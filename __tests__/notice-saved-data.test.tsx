@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react-native";
+import "react-native-gesture-handler/jestSetup";
+import { fireEvent, render, screen } from "@testing-library/react-native";
 import { AxiosError } from "axios";
 import React from "react";
 import { View } from "react-native";
@@ -8,7 +9,7 @@ import BackendUnreachableNotice from "@/components/BackendUnreachableNotice";
 import api from "@/services/authAPI";
 import { resetBackendStatus } from "@/services/backendStatus";
 import { cacheKeys } from "@/services/cachedResources";
-import type { MachineDto } from "@/services/machineAPI";
+import type { FloorPlanResponse, MachineDto } from "@/services/machineAPI";
 import { clearCache, writeCached } from "@/services/resourceCache";
 
 jest.mock("expo-router", () => ({
@@ -21,6 +22,7 @@ jest.mock("@/contexts/GymContext", () => ({
   useGym: () => ({ gym: { id: 1, name: "UREC" }, loading: false }),
 }));
 jest.mock("@/components/FloorMap", () => () => null);
+jest.mock("@/components/equipment/IndoorMap", () => ({ indoorMapEnabled: false }));
 jest.mock("@/services/websocketService", () => ({
   __esModule: true,
   default: {
@@ -66,7 +68,16 @@ describe("The unreachable notice with saved data", () => {
 
   it("keeps the saved machines on screen and shows the bar when the refresh can't reach the server", async () => {
     // Saved earlier; live updates aren't connected, so it's due for a refresh
-    writeCached(cacheKeys.machines, [cable]);
+    const floor: FloorPlanResponse = {
+      id: 0,
+      name: "Gym Floor",
+      width: 800,
+      height: 600,
+      floorNumber: 1,
+      imageUrl: null,
+      equipment: [cable],
+    };
+    writeCached(cacheKeys.floorPlans, [floor]);
 
     render(
       <View>
@@ -76,7 +87,12 @@ describe("The unreachable notice with saved data", () => {
     );
 
     expect(await screen.findByText("Can't reach UREC Live")).toBeTruthy();
+    fireEvent.press(screen.getByLabelText("Show equipment list"));
     expect(screen.getByText("Cable Station")).toBeTruthy();
     expect(screen.queryByText("Loading machines...")).toBeNull();
   });
 });
+
+jest.mock("@/contexts/AuthContext", () => ({
+  useAuth: () => ({ user: { username: "sam" } }),
+}));

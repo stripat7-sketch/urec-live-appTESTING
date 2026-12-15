@@ -13,7 +13,7 @@ bash scripts/run-local-standalone.sh \
   --spring.jpa.hibernate.ddl-auto=update --server.port=8080
 ```
 
-This developer launcher includes test-scope H2. It never sources `.env`. The `map-demo` profile refuses remote database URLs or an existing non-illustrative UREC floor plan, creates four illustrative floors and 160 equipment instances, and preserves existing demo edits on subsequent starts. It excludes the older generic equipment initializer. Fictional positions are labeled in the app.
+This developer launcher includes test-scope H2. It never sources `.env`. The `map-demo` profile refuses remote database URLs, adds 160 unplaced equipment instances to the building's floors (Levels 1 to 5, created by the backend's `VenueFloorsInitializer`), and preserves existing demo edits on subsequent starts. It excludes the older generic equipment initializer. Place machines in the admin Floor Map before the steps below; see `docs/MAP_PLACEMENT_TESTING.md`. Steps 1–3 were written for the earlier four illustrative floors (Ground to Level 4).
 
 Member app (from `app/`):
 
@@ -38,7 +38,7 @@ Local demo accounts only: `mapmember` and `mapadmin`, password `MapDemo2026!`. B
 5. Run `node scripts/smoke-equipment-map.cjs` from app. It signs into two local demo sessions and checks Available, In Use, Reserved, Out of Order and return-to-Available broadcasts against API snapshots. To observe the UI, use admin Equipment to change Treadmill 1 while it is selected in the member app; row, marker and detail update together.
 6. Admin Floor Map: Rooms & places → select a room → rename/drag/resize → Save layout. Reopen/Refresh Equipment and confirm the update. Create a polygon, move a vertex, edit its numerical coordinates and save. Invalid/out-of-bounds layouts retain the draft and show an error.
 7. Edit without saving, then select another floor or navigate away: Cancel keeps the draft; Confirm discards it. Equipment positions save separately. Move a machine and save positions; member Refresh shows its new placement.
-8. At 373×728 and 390×844 browser sizes, results and tab controls stay reachable. Expand the results header to use the full content area, select a result to return to the map, and use List for a map-free view. Selected details appear in the lower panel on phones.
+8. The map fills the screen. The search panel slides over its top and the results sheet over its bottom: open the sheet to see results, and selecting a result closes it and returns you to the map. Selected details appear in the closed sheet. Panel gestures and taps are covered in `EQUIPMENT_MAP_PANELS_TESTING.md`.
 9. Disconnect/reconnect the backend: cached equipment remains visible with a saved-copy indicator; reconnect fetches missed changes before showing Live. Switch gyms: search, selection and floor reset, and no prior-gym equipment appears. Without a gym, direct navigation shows a Choose gym action.
 10. Missing coordinates produce “Location not mapped” in results; a virtual floor (ID 0) never fabricates positions. Older floor responses without layout metadata still show valid positioned equipment.
 

@@ -46,10 +46,19 @@ jest.mock("@/services/sessionAPI", () => ({
 }));
 jest.mock("@/services/badgeAPI", () => ({ badgeAPI: { getMyBadges: () => Promise.resolve({ earned: [] }) } }));
 
+const mockDeleteAccount = jest.fn();
+jest.mock("@/services/authAPI", () => ({
+  authAPI: { deleteAccount: () => mockDeleteAccount() },
+}));
+
 const mockUpdateMyProfile = jest.fn();
 jest.mock("@/services/socialAPI", () => ({
   socialAPI: { updateMyProfile: (...args: unknown[]) => mockUpdateMyProfile(...args) },
 }));
+
+const switchNamed = (label: string) =>
+  screen.UNSAFE_getAllByType(Switch).find((s) => s.props.accessibilityLabel === label)!;
+const publicSwitch = () => switchNamed("Public profile");
 
 describe("Profile settings", () => {
   beforeEach(async () => {
@@ -79,9 +88,25 @@ describe("Profile settings", () => {
     expect(screen.getByText("My gym")).toBeTruthy();
     expect(screen.getByText("Public profile")).toBeTruthy();
     expect(screen.getByText("My equipment reports")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Delete account" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Delete account" })).toBeTruthy();
     expect(screen.queryByText("Workout plan")).toBeNull();
     expect(screen.queryByText("UREC AI")).toBeNull();
+  });
+
+  it("requires confirmation and lets the user retry a failed deletion", async () => {
+    mockDeleteAccount.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(undefined);
+    renderSettings();
+    fireEvent.press(screen.getByRole("button", { name: "Delete account" }));
+    const submit = () => screen.getByRole("button", { name: "Permanently delete account" });
+    fireEvent.press(submit());
+    expect(mockDeleteAccount).not.toHaveBeenCalled();
+    fireEvent.changeText(screen.getByLabelText("Type DELETE to confirm"), "DELETE");
+    await act(async () => { fireEvent.press(submit()); });
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.press(submit()); });
+    expect(mockDeleteAccount).toHaveBeenCalledTimes(2);
+    expect(mockRouter.replace).toHaveBeenCalledWith("/workout");
   });
 
   it("opens My equipment reports", () => {
@@ -95,17 +120,17 @@ describe("Profile settings", () => {
   it("saves the Public Profile switch", async () => {
     mockUpdateMyProfile.mockResolvedValue({});
     const settings = renderSettings();
-    expect(screen.UNSAFE_getByType(Switch).props.value).toBe(false);
+    expect(publicSwitch().props.value).toBe(false);
 
     await act(async () => {
-      fireEvent(screen.UNSAFE_getByType(Switch), "valueChange", true);
+      fireEvent(publicSwitch(), "valueChange", true);
     });
 
     expect(mockUpdateMyProfile).toHaveBeenCalledWith({ profileVisibility: "PUBLIC" });
-    expect(screen.UNSAFE_getByType(Switch).props.value).toBe(true);
+    expect(publicSwitch().props.value).toBe(true);
     settings.unmount();
     renderSettings();
-    expect(screen.UNSAFE_getByType(Switch).props.value).toBe(true);
+    expect(publicSwitch().props.value).toBe(true);
   });
 
   it("puts the Public Profile switch back if saving fails", async () => {
@@ -113,9 +138,9 @@ describe("Profile settings", () => {
     renderSettings();
 
     await act(async () => {
-      fireEvent(screen.UNSAFE_getByType(Switch), "valueChange", true);
+      fireEvent(publicSwitch(), "valueChange", true);
     });
 
-    expect(screen.UNSAFE_getByType(Switch).props.value).toBe(false);
+    expect(publicSwitch().props.value).toBe(false);
   });
 });

@@ -67,3 +67,7 @@ describe("tab bar", () => {
     expect(shown()).toEqual(["workout", "equipment", "history", "league", "ai", "profile"]);
   });
 });
+
+jest.mock("@/contexts/AuthContext", () => ({
+  useAuth: () => ({ user: { username: "sam" } }),
+}));

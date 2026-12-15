@@ -3,11 +3,15 @@ import { act, render, waitFor } from "@testing-library/react-native";
 import React from "react";
 
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
+import { authAPI } from "@/services/authAPI";
 import { clearCache, peekCached, writeCached } from "@/services/resourceCache";
 
 jest.mock("@react-native-async-storage/async-storage", () =>
   jest.requireActual("@react-native-async-storage/async-storage/jest/async-storage-mock"),
 );
+
+const mockBeginBackup = jest.fn().mockResolvedValue(undefined);
+jest.mock("@/services/guestWorkouts", () => ({ beginGuestBackup: (...args: unknown[]) => mockBeginBackup(...args) }));
 
 let mockOnAuthFailure: (() => void) | null = null;
 jest.mock("@/services/authAPI", () => ({
@@ -45,9 +49,25 @@ beforeEach(async () => {
   await clearCache();
   await AsyncStorage.clear();
   mockOnAuthFailure = null;
+  mockBeginBackup.mockClear();
 });
 
 describe("AuthContext and saved data", () => {
+  it("starts automatic backup for registration and leaves existing-account import opt-in", async () => {
+    const response = { accessToken: "token", refreshToken: "refresh", username: "sam", email: "sam@example.test" };
+    jest.mocked(authAPI.register).mockResolvedValue(response);
+    jest.mocked(authAPI.login).mockResolvedValue(response);
+    render(<AuthProvider><Probe /></AuthProvider>);
+    await waitFor(() => expect(auth.loading).toBe(false));
+
+    await act(() => auth.signIn("sam", "test-password"));
+    expect(mockBeginBackup).not.toHaveBeenCalled();
+    await act(() => auth.signOut());
+    await act(() => auth.signUp("sam", "sam@example.test", "test-password"));
+    expect(mockBeginBackup).toHaveBeenCalledWith("sam", true);
+    expect(auth.user?.username).toBe("sam");
+  });
+
   it("has the saved data in memory by the time the signed-in screens show", async () => {
     await signedInApp();
 
