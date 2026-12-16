@@ -94,7 +94,6 @@ function RootLayoutNav() {
             options={{ headerShown: false }}
           />
           <Stack.Screen name="report-issue" options={{ headerShown: false }} />
-          <Stack.Screen name="scan" options={{ headerShown: false }} />
           <Stack.Screen name="settings/gym" options={{ headerShown: false }} />
           <Stack.Screen name="exercise/custom" options={{ headerShown: false }} />
           <Stack.Screen name="matt" options={{ headerShown: false }} />
